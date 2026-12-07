@@ -1,7 +1,12 @@
 [theme]
 base = "dark"
-primaryColor = "#dc143c"
-backgroundColor = "#050003"
-secondaryBackgroundColor = "#0f0108"
-textColor = "#f8f0f0"
-font = "sans serif"
+primaryColor = "#E50914"
+backgroundColor = "#141414"
+secondaryBackgroundColor = "#232323"
+textColor = "#FFFFFF"
+borderColor = "#2C2C2C"
+showWidgetBorder = true
+baseRadius = "small"
+buttonRadius = "small"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap, sans-serif"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap, sans-serif"

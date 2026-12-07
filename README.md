@@ -1,6 +1,34 @@
+<<<<<<< HEAD
 # Quiz Repo for NEET PG, live - https://quizrepo-05dh.onrender.com
+=======
+# QuizRepo
+>>>>>>> 96f4776 (Update to all type of exams and Readme)
 
-A role-based Streamlit dashboard for NEET PG preparation with admin quiz generation, draft/publish workflow, public quiz links, mandatory candidate registration, +4/-1 scoring, and mnemonic feedback for incorrect answers.
+A quiz platform for any subject, built with Streamlit. Admins build quizzes (General Knowledge, Science, Programming, Languages, exam prep or custom subjects) from JSON, manual entry or PDF question papers. Participants take quizzes one question at a time, get a scored breakdown by subject and difficulty, and can review every attempt afterwards.
+
+## Features
+
+- **Quiz library**: searchable catalogue with subject filters, question counts, estimated time and marking scheme.
+- **Results and review**: accuracy, score, per-subject and per-difficulty breakdown, and an answer review with explanations.
+- **Consistent red/black theme** (Inter typeface, `.streamlit/config.toml`) used across every page.
+- **Motion where it counts**:
+  - A branded loading screen on first load.
+  - A full-screen, single-viewport landing (no scrolling at any screen size) with a drifting parallax starfield, a slow orbit with a red satellite, occasional shooting stars and a glowing planet horizon. All of it is CSS only, with no extra JavaScript or assets.
+  - Subtle entrance and hover transitions everywhere else.
+  - Animations are disabled under `prefers-reduced-motion`.
+- **Responsive layout**: the top navigation and quiz grid adapt to mobile widths.
+- **Any subject**: pick from 25 built-in subjects or type your own.
+- **Marking schemes per quiz**:
+  - Classic `+1 / 0`
+  - Exam `+4 / −1`
+  - Competitive `+3 / −1`
+  - High stakes `+2 / −2`
+
+  Older quizzes without a scheme keep `+4 / −1`.
+- **Flexible questions**: 2–6 options per question (so true/false works), plus explanations, memory tips, key points, and code or image attachments.
+- **Admin workflow**: build quizzes, save them as draft or published, and share public quiz links. The admin can review attempts and feedback.
+
+Load **Admin → Build → Load sample quiz into draft** to try the 16-question mixed-subject starter pack (`sample_quiz.json`).
 
 ## Setup
 
@@ -50,15 +78,20 @@ Use `?view=admin` for admin login and `?view=public` for the public quiz portal.
 
 ## Database Storage
 
-Set `DATABASE_URL` to a PostgreSQL connection string to store student attempts/progress and post-quiz feedback in a database. If `DATABASE_URL` is not configured, the app falls back to local JSON files for development.
+Set `DATABASE_URL` to a PostgreSQL connection string to store player attempts/progress and post-quiz feedback in a database. If `DATABASE_URL` is not configured, the app falls back to local JSON files for development.
 
 Set `AUTH_COOKIE_SECRET` to any long random string in production. It signs the app's browser session cookie so users stay signed in after refresh while Sign out still clears the session.
 
-On Render, create a PostgreSQL database, copy its **Internal Database URL**, and add it to the web service environment variables as:
+On Render, create a PostgreSQL database and add its URL to the app's environment variables or secrets as `DATABASE_URL`. Which URL to use depends on where the app runs:
+
+- **App hosted on Render** (same region as the database): use the **Internal Database URL**. Its host looks like `dpg-xxxx-a`.
+- **App hosted anywhere else** (Streamlit Cloud, local machine, etc.): use the **External Database URL**. Its host looks like `dpg-xxxx-a.<region>-postgres.render.com`. Append `?sslmode=require`.
 
 ```text
-DATABASE_URL=postgresql://...
+DATABASE_URL=postgresql://user:password@dpg-xxxx-a.oregon-postgres.render.com/dbname?sslmode=require
 ```
+
+If you see `failed to resolve host 'dpg-xxxx-a'`, you are using the internal URL outside Render. Switch to the external URL.
 
 The app creates these tables automatically on first use:
 

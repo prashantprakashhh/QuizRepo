@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import re
 import secrets as _secrets
 import time
@@ -19,7 +20,7 @@ try:
 except ImportError:
     _pdfplumber = None  # type: ignore
 
-APP_TITLE = "MedQuiz: NEET PG Prep"
+APP_TITLE = "QuizRepo"
 ADMIN_QUERY_TOKEN = "admin"
 PUBLIC_QUERY_TOKEN = "public"
 HISTORY_QUERY_TOKEN = "history"
@@ -31,27 +32,46 @@ QUIZZES_FILE  = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quizze
 USER_DATA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "user_data.json")
 FEEDBACK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quiz_feedback.json")
 _LOCAL_ENV_CACHE: Optional[dict[str, str]] = None
-NEET_SUBJECTS = [
-    "Anatomy",
-    "Physiology",
-    "Biochemistry",
-    "Pathology",
-    "Pharmacology",
-    "Microbiology",
-    "Forensic Medicine",
-    "Community Medicine / PSM",
-    "Medicine",
-    "Dermatology",
-    "Psychiatry",
-    "Pediatrics",
-    "Surgery",
-    "Orthopedics",
-    "Anesthesia",
-    "Radiology",
-    "Obstetrics and Gynecology",
-    "Ophthalmology",
-    "ENT",
+QUIZ_SUBJECTS = [
+    "General Knowledge",
+    "Science",
+    "Physics",
+    "Chemistry",
+    "Biology",
+    "Mathematics",
+    "Logic & Reasoning",
+    "Aptitude",
+    "History",
+    "Geography",
+    "Civics & Politics",
+    "Economics",
+    "Business & Finance",
+    "Current Affairs",
+    "Technology",
+    "Computer Science",
+    "Programming",
+    "Data Science & AI",
+    "English & Literature",
+    "Languages",
+    "Art & Design",
+    "Music",
+    "Movies & TV",
+    "Sports",
+    "Health & Medicine",
 ]
+DEFAULT_SUBJECT = "General Knowledge"
+DEFAULT_MEMORY_TIP = "Revisit this topic and try the question again."
+LEGACY_MEMORY_TIPS = {DEFAULT_MEMORY_TIP, "Review this topic in your NEET PG notes."}
+# Marking schemes: (points for a correct answer, points for a wrong answer).
+SCORING_PRESETS = {
+    "Classic (+1 / 0)": (1, 0),
+    "Exam (+4 / −1)": (4, -1),
+    "Competitive (+3 / −1)": (3, -1),
+    "High stakes (+2 / −2)": (2, -2),
+}
+DEFAULT_SCORING_PRESET = "Classic (+1 / 0)"
+# Quizzes saved before marking schemes existed always used +4 / -1.
+LEGACY_SCORING = (4, -1)
 
 
 def get_secret(name: str, default: str = "") -> str:
@@ -248,955 +268,849 @@ def inject_css() -> None:
         """
         <style>
         :root {
-            --bg: #050003;
-            --surface: #0f0108;
-            --surface-strong: #1a020b;
-            --ink: #f8f0f0;
-            --muted: #c4a0a8;
-            --line: rgba(220, 20, 60, 0.18);
-            --primary: #dc143c;
-            --primary-dark: #a50e2d;
-            --accent: #ff6b6b;
-            --soft: rgba(220, 20, 60, 0.12);
-            --danger: #ff3366;
-
+            --bg: #141414;
+            --bg-deep: #000000;
+            --surface: #1b1b1b;
+            --surface-2: #232323;
+            --surface-3: #2e2e2e;
+            --line: #2c2c2c;
+            --line-strong: #444444;
+            --text: #ffffff;
+            --text-2: #b3b3b3;
+            --text-3: #808080;
+            --red: #e50914;
+            --red-hover: #f6121d;
+            --red-dark: #b20710;
+            --red-soft: rgba(229, 9, 20, 0.12);
+            --radius: 6px;
+            --radius-sm: 4px;
+            --shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+            --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
         }
 
-        html, body, [class*="css"] {
-            font-family: "Aptos", "Segoe UI", sans-serif;
-            color: var(--ink);
-        }
-
+        /* ── Base ─────────────────────────────────────────────────────────── */
         .stApp {
-            background:
-                radial-gradient(circle at 18% 8%, rgba(220, 20, 60, 0.22), transparent 28rem),
-                radial-gradient(circle at 86% 18%, rgba(180, 10, 50, 0.16), transparent 25rem),
-                linear-gradient(180deg, #050003 0%, #0c0006 48%, #040002 100%);
+            background: linear-gradient(180deg, #000000 0, var(--bg) 360px) var(--bg);
+            color: var(--text);
         }
 
         .block-container {
-            max-width: 1180px;
-            padding-top: 1.5rem;
-            padding-bottom: 4rem;
+            max-width: 1200px;
+            padding-top: 1rem;
+            padding-bottom: 5rem;
         }
 
         header[data-testid="stHeader"],
         div[data-testid="stDecoration"],
+        div[data-testid="stToolbar"],
+        section[data-testid="stSidebar"],
         #MainMenu { display: none; }
 
-        h1, h2, h3 {
-            letter-spacing: 0;
-            color: var(--ink);
+        h1, h2, h3, h4 { color: var(--text); letter-spacing: -0.01em; }
+
+        a { color: var(--text); }
+
+        .muted { color: var(--text-2); line-height: 1.6; }
+
+        ::selection { background: var(--red); color: #fff; }
+
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; border: 2px solid var(--bg); }
+        ::-webkit-scrollbar-thumb:hover { background: #4a4a4a; }
+
+        /* ── Top navigation ───────────────────────────────────────────────── */
+        .st-key-topnav {
+            padding: 0.25rem 0 0.9rem;
+            margin-bottom: 1.75rem;
+            border-bottom: 1px solid var(--line);
         }
 
-        div[data-testid="stToolbar"] { display: none; }
+        .st-key-nav-home button p {
+            color: var(--red) !important;
+            font-size: 1.55rem !important;
+            font-weight: 800 !important;
+            letter-spacing: 0.01em;
+            text-transform: uppercase;
+        }
 
-        .top-nav {
-            display: flex;
+        .st-key-nav-home button:hover p { color: var(--red-hover) !important; }
+
+        .st-key-topnav button { min-height: 2.5rem; }
+        .st-key-topnav button[kind="tertiary"] p { color: var(--text-2); font-weight: 500; }
+        .st-key-topnav button[kind="tertiary"]:hover p { color: var(--text); }
+
+        /* ── Buttons ──────────────────────────────────────────────────────── */
+        .stButton > button,
+        .stFormSubmitButton > button,
+        .stDownloadButton > button {
+            border-radius: var(--radius-sm);
+            font-weight: 600;
+            min-height: 2.5rem;
+            transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+        }
+
+        button[kind="primary"],
+        button[kind="primaryFormSubmit"] {
+            background: var(--red);
+            border: 1px solid var(--red);
+            color: #fff;
+        }
+
+        button[kind="primary"]:hover,
+        button[kind="primaryFormSubmit"]:hover {
+            background: var(--red-hover);
+            border-color: var(--red-hover);
+            color: #fff;
+        }
+
+        button[kind="primary"]:active,
+        button[kind="primaryFormSubmit"]:active { background: var(--red-dark); border-color: var(--red-dark); }
+
+        button[kind="secondary"],
+        button[kind="secondaryFormSubmit"] {
+            background: rgba(109, 109, 110, 0.35);
+            border: 1px solid transparent;
+            color: var(--text);
+        }
+
+        button[kind="secondary"]:hover,
+        button[kind="secondaryFormSubmit"]:hover {
+            background: rgba(109, 109, 110, 0.55);
+            border-color: transparent;
+            color: var(--text);
+        }
+
+        button[kind="tertiary"] { min-height: 2rem; }
+
+        a.btn-primary {
+            display: inline-flex;
             align-items: center;
-            justify-content: space-between;
-            margin-bottom: 1rem;
-            gap: 1rem;
-        }
-
-        .brand-mark {
-            color: var(--ink);
-            font-weight: 800;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
-            font-size: 0.86rem;
-        }
-
-        .top-nav-spacer { flex: 1; }
-
-        .hero {
-            background: linear-gradient(135deg, #173f35 0%, #245244 54%, #74512e 100%);
-            color: #fffaf0;
-            padding: 2rem;
-            border-radius: 8px;
-            box-shadow: 0 18px 45px rgba(40, 33, 22, 0.18);
-            margin-bottom: 1.25rem;
-        }
-
-        .hero h1 {
-            color: #fffaf0;
-            font-size: clamp(2rem, 4vw, 3.5rem);
-            line-height: 1.04;
-            margin-bottom: 0.65rem;
-        }
-
-        .hero p {
-            color: rgba(255, 250, 240, 0.82);
-            max-width: 760px;
-            font-size: 1.05rem;
-            line-height: 1.6;
-        }
-
-        .dashboard-shell {
-            position: relative;
-            overflow: hidden;
-            min-height: 580px;
-            border: 1px solid var(--line);
-            border-radius: 14px;
-            background:
-                radial-gradient(circle at 76% 24%, rgba(220, 20, 60, 0.22), transparent 17rem),
-                radial-gradient(circle at 88% 72%, rgba(180, 10, 50, 0.16), transparent 18rem),
-                linear-gradient(135deg, rgba(15, 1, 8, 0.96), rgba(5, 0, 3, 0.92));
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.05), 0 30px 80px rgba(0,0,0,0.35);
-            padding: 3.2rem 2.25rem 2rem;
-        }
-
-        .dashboard-panel {
-            position: relative;
-            z-index: 1;
-            width: min(680px, 62%);
-            padding: 1rem 0 1.6rem;
-        }
-
-        .dashboard-panel h1 {
-            font-size: clamp(2.8rem, 7vw, 5.8rem);
-            line-height: 0.95;
-            margin: 0 0 0.85rem;
-            max-width: 780px;
-        }
-
-        .dashboard-panel p {
-            color: var(--muted);
-            font-size: 1rem;
-            line-height: 1.65;
-            max-width: 660px;
-        }
-
-        .dashboard-copy {
-            margin-top: 1rem;
-            color: var(--muted);
-            max-width: 700px;
-            line-height: 1.65;
-        }
-
-        .eyebrow {
-            color: var(--primary);
-            font-weight: 800;
-            letter-spacing: 0.18em;
-            text-transform: uppercase;
-            font-size: 0.78rem;
-            margin-bottom: 0.9rem;
-        }
-
-        .landing-metrics {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 0.8rem;
-            max-width: 720px;
-            margin: 1.35rem 0 0;
-        }
-
-        .landing-metric {
-            background: rgba(255,255,255,0.055);
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            padding: 0.75rem;
-        }
-
-        .landing-metric strong {
-            color: var(--ink);
-            display: block;
-            font-size: 1.1rem;
-            margin-bottom: 0.18rem;
-        }
-
-        .landing-metric span {
-            color: var(--muted);
-            font-size: 0.88rem;
-        }
-
-        .motion-stage {
-            position: absolute;
-            inset: 0;
-            pointer-events: none;
-        }
-
-        .med-orbit {
-            position: absolute;
-            right: 7%;
-            top: 12%;
-            width: min(360px, 34vw);
-            aspect-ratio: 1;
-            border-radius: 50%;
-            border: 1px solid rgba(220, 20, 60, 0.20);
-            background:
-                radial-gradient(circle at 50% 48%, rgba(220, 20, 60, 0.16) 0 18%, transparent 19%),
-                conic-gradient(from 20deg, rgba(220,20,60,0.08), rgba(180,10,50,0.22), rgba(220,20,60,0.08));
-            filter: drop-shadow(0 24px 80px rgba(0,0,0,0.38));
-            animation: slowSpin 28s linear infinite;
-        }
-
-        .doctor-figure {
-            position: absolute;
-            right: 16%;
-            top: 28%;
-            width: 92px;
-            height: 150px;
-            animation: floatDrift 7s ease-in-out infinite;
-        }
-
-        .doctor-figure::before {
-            content: "";
-            position: absolute;
-            left: 28px;
-            top: 0;
-            width: 42px;
-            height: 42px;
-            border-radius: 50%;
-            background: #f0c39a;
-            box-shadow: 0 48px 0 18px #f8f3ec, 0 102px 0 12px #202437;
-        }
-
-        .doctor-figure::after {
-            content: "";
-            position: absolute;
-            left: 41px;
-            top: 64px;
-            width: 22px;
-            height: 22px;
-            background:
-                linear-gradient(#d44848, #d44848) center / 100% 34% no-repeat,
-                linear-gradient(#d44848, #d44848) center / 34% 100% no-repeat;
-            border-radius: 3px;
-        }
-
-        .leaf {
-            position: absolute;
-            width: 64px;
-            height: 30px;
-            border-radius: 64px 6px 64px 6px;
-            background: linear-gradient(135deg, rgba(220, 60, 80, 0.90), rgba(140, 10, 35, 0.72));
-            transform-origin: 10% 50%;
-            box-shadow: 0 12px 36px rgba(0,0,0,0.32);
-            animation: leafFloat 9s ease-in-out infinite;
-        }
-
-        .leaf-one { right: 34%; top: 18%; transform: rotate(-28deg); animation-delay: -1s; }
-        .leaf-two { right: 7%; top: 61%; transform: rotate(20deg); animation-delay: -4s; }
-        .leaf-three { right: 26%; bottom: 13%; transform: rotate(-8deg); animation-delay: -6s; }
-
-        .flower {
-            position: absolute;
-            width: 72px;
-            height: 72px;
-            border-radius: 50%;
-            background:
-                radial-gradient(circle, #ff8080 0 16%, transparent 17%),
-                radial-gradient(circle at 50% 0%, rgba(220,20,60,0.92) 0 18%, transparent 19%),
-                radial-gradient(circle at 100% 50%, rgba(200,10,50,0.88) 0 18%, transparent 19%),
-                radial-gradient(circle at 50% 100%, rgba(220,20,60,0.92) 0 18%, transparent 19%),
-                radial-gradient(circle at 0% 50%, rgba(200,10,50,0.88) 0 18%, transparent 19%);
-            animation: flowerBob 8s ease-in-out infinite;
-        }
-
-        .flower-one { right: 6%; top: 18%; }
-        .flower-two { right: 31%; bottom: 18%; animation-delay: -3s; transform: scale(0.75); }
-
-        .pulse-node {
-            position: absolute;
-            width: 9px;
-            height: 9px;
-            border-radius: 999px;
-            background: var(--primary);
-            box-shadow: 0 0 0 0 rgba(220,20,60,0.55);
-            animation: pulseNode 2.8s ease-out infinite;
-        }
-
-        .node-one { left: 12%; top: 28%; }
-        .node-two { right: 28%; top: 38%; animation-delay: -1.1s; }
-        .node-three { right: 8%; bottom: 28%; animation-delay: -2s; }
-
-        .feature-strip {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 1rem;
-            margin-top: 1.25rem;
-        }
-
-        .feature-tile {
-            background: rgba(17, 24, 39, 0.86);
-            border: 1px solid var(--line);
-            border-radius: 10px;
-            padding: 1rem;
-        }
-
-        .feature-tile h3 {
-            font-size: 1rem;
-            margin-bottom: 0.4rem;
-        }
-
-        .feature-tile p {
-            color: var(--muted);
-            line-height: 1.5;
-            margin: 0;
-        }
-
-        .app-topbar {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 1rem;
-            margin-bottom: 1rem;
-            padding: 0.2rem 0.1rem;
-        }
-
-        .app-brand {
-            color: rgba(248,240,240,0.92);
-            font-weight: 900;
-            letter-spacing: 0.13em;
-            text-transform: uppercase;
-            font-size: 0.78rem;
-        }
-
-        .app-nav-link {
-            color: rgba(248,240,240,0.58);
-            font-size: 0.78rem;
+            justify-content: center;
+            width: 100%;
+            min-height: 2.5rem;
+            padding: 0 1.25rem;
+            border-radius: var(--radius-sm);
+            background: var(--red);
+            color: #fff !important;
+            font-weight: 600;
             text-decoration: none;
-            border: 1px solid rgba(220,20,60,0.22);
-            padding: 0.34rem 0.8rem;
-            border-radius: 6px;
-            background: rgba(255,255,255,0.035);
-            letter-spacing: 0.04em;
+            margin-top: 0.15rem;
+            transition: background-color 150ms var(--ease);
+        }
+
+        a.btn-primary:hover { background: var(--red-hover); }
+
+        .stButton, .stFormSubmitButton { margin-top: 0.15rem; }
+
+        /* ── Widgets ──────────────────────────────────────────────────────── */
+        div[data-testid="stMetric"] {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1rem 1.15rem;
+        }
+
+        div[data-testid="stMetricLabel"],
+        div[data-testid="stMetricLabel"] p {
+            color: var(--text-2);
+            font-size: 0.78rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+
+        div[data-testid="stMetricValue"] { color: var(--text); font-weight: 700; }
+
+        div[data-testid="stExpander"] details {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+        }
+
+        div[data-testid="stExpander"] summary:hover { color: var(--text); }
+        div[data-testid="stExpander"] summary:hover svg { fill: var(--red); }
+
+        div[data-testid="stTabs"] button[role="tab"] p { color: var(--text-2); font-weight: 600; }
+        div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p { color: var(--text); }
+
+        div[data-testid="stAlertContainer"] {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-left: 3px solid var(--text-3);
+            border-radius: var(--radius-sm);
+            color: var(--text);
+        }
+
+        div[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]),
+        div[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]) { border-left-color: var(--red); }
+
+        div[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]) { border-left-color: var(--text); }
+
+        div[data-testid="stAlertContainer"] p { color: var(--text); }
+
+        div[data-testid="stAlertContainer"] svg { fill: var(--text-2); color: var(--text-2); }
+
+        button[data-testid="stBaseButton-pills"] {
+            background: transparent;
+            border: 1px solid var(--line-strong);
+            color: var(--text-2);
+        }
+
+        button[data-testid="stBaseButton-pills"]:hover { border-color: var(--text-2); color: var(--text); }
+
+        button[data-testid="stBaseButton-pillsActive"] {
+            background: var(--text);
+            border: 1px solid var(--text);
+            color: #000;
+        }
+
+        button[data-testid="stBaseButton-pillsActive"] p { color: #000; font-weight: 600; }
+
+        div[data-testid="stForm"] {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1.25rem 1.35rem;
+        }
+
+        hr { border-color: var(--line) !important; }
+
+        /* ── Layout primitives ────────────────────────────────────────────── */
+        .eyebrow {
+            color: var(--red);
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            margin: 0 0 0.4rem;
+        }
+
+        .page-header { margin: 0 0 1.5rem; }
+        .page-header h1 { font-size: 2rem; font-weight: 700; margin: 0; padding: 0; line-height: 1.2; }
+        .page-header p { color: var(--text-2); margin: 0.45rem 0 0; font-size: 1rem; }
+
+        .section-title { font-size: 1.2rem; font-weight: 700; margin: 2.25rem 0 0.9rem; padding: 0; }
+
+        .panel {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1.25rem 1.35rem;
+            margin-bottom: 1rem;
+        }
+
+        .panel h3 { font-size: 1rem; font-weight: 700; margin: 0 0 0.85rem; padding: 0; }
+
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.12rem 0.5rem;
+            border: 1px solid var(--line-strong);
+            border-radius: 3px;
+            color: var(--text-2);
+            font-size: 0.75rem;
+            font-weight: 600;
+            line-height: 1.5;
             white-space: nowrap;
         }
 
-        .user-hero {
-            position: relative;
-            overflow: hidden;
-            border: 1px solid rgba(220,20,60,0.22);
-            border-radius: 12px;
-            padding: 2rem;
-            margin-bottom: 1rem;
-            background:
-                linear-gradient(115deg, rgba(20,2,10,0.96), rgba(6,0,4,0.94) 54%, rgba(76,7,23,0.62)),
-                radial-gradient(circle at 84% 18%, rgba(255,107,107,0.18), transparent 18rem);
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.055), 0 28px 70px rgba(0,0,0,0.30);
+        .tag-red { border-color: rgba(229, 9, 20, 0.55); color: #ff4d55; background: var(--red-soft); }
+        .tag-solid { border-color: var(--text); color: #000; background: var(--text); }
+
+        .tag-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+        .meta-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.35rem 0.9rem;
+            color: var(--text-3);
+            font-size: 0.85rem;
         }
 
-        .user-hero::after {
+        .meta-row span + span::before { content: "·"; margin-right: 0.9rem; color: var(--line-strong); }
+
+        .empty-state {
+            text-align: center;
+            padding: 3rem 1.5rem;
+            border: 1px dashed var(--line-strong);
+            border-radius: var(--radius);
+            color: var(--text-2);
+        }
+
+        .empty-state h3 { margin: 0 0 0.35rem; padding: 0; font-size: 1.1rem; }
+
+        /* ── Landing ──────────────────────────────────────────────────────── */
+        .stApp:has(.space) { background: #000; }
+        .block-container { position: relative; z-index: 1; }
+
+        /* The signed-out landing is a single screen: hero + steps fit the viewport. */
+        .stApp:has(.st-key-hero) .block-container { padding-bottom: 1rem; }
+
+        .st-key-hero {
+            gap: 0;
+            padding: clamp(1.25rem, 8vh, 5.5rem) 0 0;
+        }
+
+        .st-key-welcome { padding: 2.5rem 0 0.5rem; }
+
+        /* ── Space scene (landing only, fixed behind the page) ───────────── */
+        div[data-testid="stElementContainer"]:has(.space) {
+            position: absolute !important;
+            width: 0 !important;
+            height: 0 !important;
+            margin: 0 !important;
+        }
+
+        .space { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+
+        .space::before {
             content: "";
             position: absolute;
-            right: -7rem;
-            top: -9rem;
-            width: 26rem;
-            height: 26rem;
+            inset: 0;
+            background: radial-gradient(ellipse 60% 45% at 50% 0%, rgba(229, 9, 20, 0.10), transparent 70%);
+        }
+
+        .star-layer { position: absolute; top: 0; left: 0; width: 100%; height: 2400px; animation: starDrift linear infinite; }
+        .star-layer i { position: absolute; left: 0; top: 0; display: block; border-radius: 50%; background: transparent; }
+        .star-far i { width: 1px; height: 1px; }
+        .star-mid i { width: 2px; height: 2px; }
+        .star-near i { width: 3px; height: 3px; }
+        .star-far { animation-duration: 300s; opacity: 0.55; }
+        .star-mid { opacity: 0.75; animation-name: starDrift, twinkle; animation-timing-function: linear, ease-in-out; animation-duration: 190s, 5s; animation-iteration-count: infinite, infinite; animation-direction: normal, alternate; }
+        .star-near { animation-duration: 120s; }
+
+        .orbit {
+            position: absolute;
+            left: 50%;
+            top: 46%;
             border-radius: 50%;
-            border: 1px solid rgba(220,20,60,0.25);
-            background: conic-gradient(from 30deg, rgba(220,20,60,0.02), rgba(220,20,60,0.18), rgba(220,20,60,0.02));
-            pointer-events: none;
+            transform: translate(-50%, -50%) rotate(-14deg) scaleY(0.32);
         }
 
-        .user-hero-content {
-            position: relative;
-            z-index: 1;
+        .orbit-1 { width: max(1040px, 78vw); height: max(1040px, 78vw); }
+        .orbit-2 { width: max(760px, 56vw); height: max(760px, 56vw); }
+
+        .orbit-path {
+            position: absolute;
+            inset: 0;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            animation: orbitSpin 60s linear infinite;
+        }
+
+        .orbit-2 .orbit-path { border-style: dashed; border-color: rgba(255, 255, 255, 0.05); animation-duration: 90s; animation-direction: reverse; }
+
+        .satellite {
+            position: absolute;
+            top: -5px;
+            left: 50%;
+            width: 10px;
+            height: 10px;
+            margin-left: -5px;
+            border-radius: 50%;
+            background: var(--red);
+            box-shadow: 0 0 12px 3px rgba(229, 9, 20, 0.7);
+        }
+
+        .horizon {
+            position: absolute;
+            left: -20%;
+            right: -20%;
+            bottom: -91vh;
+            height: 100vh;
+            border-radius: 50%;
+            border-top: 2px solid var(--red);
+            background: radial-gradient(ellipse at 50% 0%, rgba(229, 9, 20, 0.32), transparent 50%);
+            box-shadow: 0 -18px 70px rgba(229, 9, 20, 0.35);
+            animation: horizonGlow 7s ease-in-out infinite;
+        }
+
+        .shooting-star {
+            position: absolute;
+            top: 12%;
+            left: 70%;
+            width: 140px;
+            height: 1px;
+            background: linear-gradient(90deg, rgba(255, 255, 255, 0.9), transparent);
+            transform: rotate(-24deg);
+            opacity: 0;
+            animation: shoot 11s ease-out infinite;
+        }
+
+        .shooting-star.s2 { top: 26%; left: 34%; width: 100px; animation-delay: 6.5s; animation-duration: 14s; }
+
+        @keyframes starDrift { from { transform: translateY(0); } to { transform: translateY(-1200px); } }
+        @keyframes twinkle { from { opacity: 0.45; } to { opacity: 0.9; } }
+        @keyframes orbitSpin { to { transform: rotate(360deg); } }
+        @keyframes horizonGlow {
+            0%, 100% { box-shadow: 0 -18px 70px rgba(229, 9, 20, 0.30); opacity: 0.9; }
+            50% { box-shadow: 0 -24px 100px rgba(229, 9, 20, 0.50); opacity: 1; }
+        }
+        @keyframes shoot {
+            0% { opacity: 0; transform: translate(0, 0) rotate(-24deg); }
+            2% { opacity: 1; }
+            8% { opacity: 0; transform: translate(-320px, 145px) rotate(-24deg); }
+            100% { opacity: 0; transform: translate(-320px, 145px) rotate(-24deg); }
+        }
+
+        .step { animation: riseIn 600ms var(--ease) both; transition: border-color 180ms var(--ease), transform 180ms var(--ease); }
+        .step:nth-child(2) { animation-delay: 120ms; }
+        .step:nth-child(3) { animation-delay: 240ms; }
+        .step:hover { border-color: rgba(229, 9, 20, 0.45); transform: translateY(-2px); }
+
+        .hero-copy { animation: riseIn 700ms var(--ease) both; }
+
+        @keyframes riseIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+        .hero-copy { text-align: center; margin-bottom: clamp(1.25rem, 3.5vh, 2rem); }
+
+        .hero-copy h1 {
             max-width: 760px;
+            margin: 0 auto;
+            padding: 0;
+            font-size: clamp(2rem, min(5vw, 6.4vh), 3.5rem);
+            font-weight: 800;
+            line-height: 1.08;
+            letter-spacing: -0.025em;
+            text-wrap: balance;
         }
 
-        .user-hero h1 {
-            font-size: clamp(2rem, 5vw, 4.2rem);
-            line-height: 0.98;
-            margin: 0.25rem 0 0.55rem;
-        }
-
-        .user-hero p {
-            color: var(--muted);
-            margin: 0;
+        .hero-copy p {
+            max-width: 620px;
+            margin: 1.1rem auto 0;
+            color: var(--text-2);
+            font-size: 1.15rem;
             line-height: 1.6;
         }
 
-        .section-kicker {
-            color: var(--primary);
-            font-size: 0.72rem;
-            font-weight: 850;
-            letter-spacing: 0.16em;
-            text-transform: uppercase;
-            margin: 1.25rem 0 0.3rem;
-        }
+        .hero-copy .eyebrow { margin-bottom: 1rem; }
 
-        .section-title {
-            margin: 0 0 0.7rem;
-            font-size: 1.22rem;
-            letter-spacing: 0;
-        }
-
-        .insight-card {
-            background: linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.025));
-            border: 1px solid rgba(220,20,60,0.18);
-            border-radius: 10px;
-            padding: 1rem;
-            min-height: 100%;
-        }
-
-        .insight-card strong {
-            display: block;
-            margin-bottom: 0.65rem;
-            color: var(--ink);
-            font-size: 0.98rem;
-        }
-
-        .progress-row {
+        .steps {
             display: grid;
-            grid-template-columns: minmax(110px, 170px) 1fr minmax(44px, auto);
-            align-items: center;
-            gap: 0.7rem;
-            padding: 0.42rem 0;
-            border-bottom: 1px solid rgba(255,255,255,0.055);
-            font-size: 0.86rem;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 1rem;
+            margin-top: clamp(1.5rem, 7vh, 4rem);
         }
 
-        .progress-track {
-            height: 8px;
-            border-radius: 999px;
-            background: rgba(255,255,255,0.08);
+        .step {
+            background: rgba(20, 20, 20, 0.78);
+            backdrop-filter: blur(6px);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1.4rem 1.4rem 1.5rem;
+        }
+
+        .step-num { color: var(--red); font-weight: 800; font-size: 0.85rem; letter-spacing: 0.1em; }
+        .step h3 { font-size: 1.05rem; font-weight: 700; margin: 0.55rem 0 0.4rem; padding: 0; }
+        .step p { color: var(--text-2); margin: 0; line-height: 1.6; font-size: 0.95rem; }
+
+        /* ── Bars & lists ─────────────────────────────────────────────────── */
+        .bar-row {
+            display: grid;
+            grid-template-columns: minmax(110px, 1fr) 2fr 3.2rem;
+            align-items: center;
+            gap: 0.9rem;
+            padding: 0.55rem 0;
+            border-bottom: 1px solid var(--line);
+            font-size: 0.9rem;
+        }
+
+        .bar-row:last-child { border-bottom: 0; }
+        .bar-row .label { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .bar-row .value { color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+
+        .bar { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+        .bar > span { display: block; height: 100%; background: var(--red); border-radius: 2px; }
+
+        .list-row {
+            display: grid;
+            grid-template-columns: 1fr auto auto;
+            gap: 1rem;
+            align-items: center;
+            padding: 0.6rem 0;
+            border-bottom: 1px solid var(--line);
+            font-size: 0.9rem;
+        }
+
+        .list-row:last-child { border-bottom: 0; }
+        .list-row .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .list-row .num { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .list-row .date { color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+        /* ── Quiz catalogue ───────────────────────────────────────────────── */
+        div[class*="st-key-quizcard-"] {
+            height: 100%;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1.25rem 1.25rem 1.1rem;
+            transition: border-color 180ms var(--ease), transform 180ms var(--ease), box-shadow 180ms var(--ease);
+        }
+
+        div[class*="st-key-quizcard-"]:hover {
+            border-color: var(--line-strong);
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+
+        .qc-title { font-size: 1.12rem; font-weight: 700; line-height: 1.35; margin: 0 0 0.45rem; }
+
+        .qc-desc {
+            color: var(--text-2);
+            font-size: 0.92rem;
+            line-height: 1.55;
+            height: 3.1em;
+            margin: 0 0 0.9rem;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
             overflow: hidden;
         }
 
-        .progress-fill {
-            height: 100%;
-            border-radius: inherit;
-        }
+        .qc-foot { display: flex; flex-direction: column; gap: 0.7rem; margin-bottom: 0.35rem; }
 
-        .recent-row {
-            display: grid;
-            grid-template-columns: 1fr auto auto;
-            align-items: center;
-            gap: 0.7rem;
-            padding: 0.52rem 0;
-            border-bottom: 1px solid rgba(255,255,255,0.055);
-            font-size: 0.86rem;
-        }
-
-        .portal-hero {
+        /* ── Quiz player ──────────────────────────────────────────────────── */
+        .player-head {
             display: flex;
             justify-content: space-between;
-            align-items: end;
+            align-items: flex-end;
             gap: 1rem;
-            padding: 1.35rem 1.4rem;
-            border: 1px solid rgba(220,20,60,0.18);
-            border-radius: 10px;
-            background: linear-gradient(135deg, rgba(20,2,10,0.92), rgba(6,0,4,0.88));
+            margin-bottom: 0.75rem;
+        }
+
+        .player-head h2 { font-size: 1.25rem; font-weight: 700; margin: 0; padding: 0; }
+        .player-head .counter { color: var(--text-2); font-size: 0.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .player-head .counter strong { color: var(--text); }
+
+        .progress { height: 4px; background: var(--surface-3); border-radius: 2px; overflow: hidden; margin-bottom: 1.5rem; }
+        .progress > span { display: block; height: 100%; background: var(--red); transition: width 300ms var(--ease); }
+
+        .answer-note {
+            display: flex;
+            gap: 0.6rem;
+            align-items: baseline;
+            padding: 0.7rem 1rem;
+            margin-bottom: 1rem;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-left: 3px solid var(--text);
+            border-radius: var(--radius-sm);
+            font-size: 0.92rem;
+            color: var(--text-2);
+        }
+
+        .answer-note strong { color: var(--text); }
+        .answer-note.incorrect { border-left-color: var(--red); }
+        .answer-note.incorrect strong { color: #ff4d55; }
+
+        .question-card {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1.6rem 1.75rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .question-card .q-meta {
+            color: var(--text-3);
+            font-size: 0.75rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            margin-bottom: 0.75rem;
+        }
+
+        .question-card .q-text { font-size: 1.3rem; font-weight: 600; line-height: 1.5; margin: 0; white-space: pre-wrap; }
+
+        div[class*="st-key-answer-"],
+        div[class*="st-key-answer-"] div[data-testid="stRadio"],
+        div[class*="st-key-answer-"] div[data-testid="stRadio"] > div { width: 100%; }
+
+        div[class*="st-key-answer-"] div[role="radiogroup"] { gap: 0.55rem; width: 100%; }
+
+        div[class*="st-key-answer-"] div[role="radiogroup"] > label {
+            width: 100%;
+            margin: 0;
+            padding: 0.85rem 1rem;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            cursor: pointer;
+            transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+        }
+
+        div[class*="st-key-answer-"] div[role="radiogroup"] > label:hover {
+            background: var(--surface-2);
+            border-color: var(--line-strong);
+        }
+
+        div[class*="st-key-answer-"] div[role="radiogroup"] > label:has(input:checked) {
+            background: var(--red-soft);
+            border-color: var(--red);
+        }
+
+        div[class*="st-key-answer-"] div[role="radiogroup"] > label p { font-size: 1rem; }
+
+        /* ── Results ──────────────────────────────────────────────────────── */
+        .result-hero {
+            display: grid;
+            grid-template-columns: auto 1fr;
+            gap: 2rem;
+            align-items: center;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 1.75rem 2rem;
             margin-bottom: 1rem;
         }
 
-        .portal-hero h1 {
-            margin: 0.18rem 0 0.35rem;
-            font-size: clamp(1.7rem, 4vw, 3rem);
+        .score-ring {
+            --p: 0;
+            position: relative;
+            width: 132px;
+            height: 132px;
+            border-radius: 50%;
+            background: conic-gradient(var(--red) calc(var(--p) * 1%), var(--surface-3) 0);
+            display: grid;
+            place-items: center;
         }
 
-        .portal-hero p { margin: 0; color: var(--muted); }
-
-        .quiz-card {
-            transition: border-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+        .score-ring::before {
+            content: "";
+            position: absolute;
+            inset: 8px;
+            border-radius: 50%;
+            background: var(--surface);
         }
 
-        .quiz-card:hover {
-            border-color: rgba(220,20,60,0.38);
-            transform: translateY(-2px);
-            box-shadow: 0 18px 45px rgba(0,0,0,0.22);
-        }
+        .score-ring div { position: relative; text-align: center; line-height: 1.1; }
+        .score-ring strong { display: block; font-size: 1.85rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+        .score-ring span { color: var(--text-3); font-size: 0.72rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; }
 
-        .quiz-card h3 {
-            margin: 0 0 0.4rem;
-            font-size: 1.12rem;
-        }
+        .result-hero h1 { font-size: 1.85rem; font-weight: 800; margin: 0; padding: 0; line-height: 1.2; }
+        .result-hero p { color: var(--text-2); margin: 0.5rem 0 0; font-size: 1rem; }
 
-        .quiz-card .muted { margin-bottom: 0.2rem; }
-
-        .quiz-topline {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 0.9rem;
-            margin-bottom: 0.7rem;
-            padding: 0.7rem 0.9rem;
-            border: 1px solid rgba(220,20,60,0.20);
-            border-radius: 9px;
-            background: rgba(255,255,255,0.04);
-        }
-
-        .feedback-panel {
-            border: 1px solid rgba(220,20,60,0.22);
-            border-radius: 10px;
-            padding: 1rem;
-            margin: 1rem 0;
-            background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02));
-        }
-
-        @keyframes floatDrift {
-            0%, 100% { transform: translate3d(0, 0, 0) rotate(-1deg); }
-            50% { transform: translate3d(0, -18px, 0) rotate(1deg); }
-        }
-
-        @keyframes slowSpin {
-            to { transform: rotate(360deg); }
-        }
-
-        @keyframes leafFloat {
-            0%, 100% { translate: 0 0; rotate: 0deg; }
-            50% { translate: 0 -22px; rotate: 7deg; }
-        }
-
-        @keyframes flowerBob {
-            0%, 100% { translate: 0 0; rotate: 0deg; }
-            50% { translate: 0 16px; rotate: 12deg; }
-        }
-
-        @keyframes pulseNode {
-            0% { box-shadow: 0 0 0 0 rgba(220,20,60,0.55); transform: scale(1); }
-            70% { box-shadow: 0 0 0 22px rgba(220,20,60,0); transform: scale(1.15); }
-            100% { box-shadow: 0 0 0 0 rgba(220,20,60,0); transform: scale(1); }
-        }
-
-        .card, .vignette-card, .result-card, .quiz-card {
+        .review-card {
             background: var(--surface);
             border: 1px solid var(--line);
-            border-radius: 8px;
-            box-shadow: 0 12px 30px rgba(55, 45, 31, 0.08);
+            border-radius: var(--radius);
             padding: 1.15rem 1.25rem;
-            margin: 0.7rem 0;
+            margin-bottom: 0.75rem;
         }
 
-        .vignette-card {
-            border-left: 5px solid var(--primary);
+        .review-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 0.6rem; }
+        .review-head .q-num { color: var(--text-3); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; }
+        .review-card .q-text { font-weight: 600; line-height: 1.5; margin: 0 0 0.8rem; }
+
+        .answer-grid {
+            display: grid;
+            grid-template-columns: 9rem 1fr;
+            gap: 0.35rem 1rem;
+            font-size: 0.92rem;
+            margin: 0;
         }
 
-        .diagram-card {
-            background: rgba(56, 217, 169, 0.09);
-            border: 1px dashed rgba(56, 217, 169, 0.45);
-            border-radius: 8px;
-            padding: 1rem;
-            margin: 0.8rem 0;
-        }
+        .answer-grid dt { color: var(--text-3); }
+        .answer-grid dd { margin: 0; color: var(--text); }
+        .answer-grid dd.wrong { color: #ff4d55; text-decoration: line-through; text-decoration-color: rgba(255, 77, 85, 0.5); }
 
-        .pill-row {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin: 0.7rem 0 0.2rem;
-        }
+        .review-card .explanation { color: var(--text-2); line-height: 1.6; font-size: 0.92rem; margin: 0.85rem 0 0; }
 
-        .pill {
-            border: 1px solid rgba(17, 97, 73, 0.22);
-            border-radius: 999px;
-            background: var(--soft);
-            color: var(--primary);
-            padding: 0.22rem 0.65rem;
-            font-size: 0.84rem;
-            font-weight: 650;
-        }
-
-        .muted {
-            color: var(--muted);
-            line-height: 1.55;
-        }
-
-        .mnemonic {
-            background: rgba(244, 192, 106, 0.13);
-            border-left: 4px solid var(--primary);
-            border-radius: 8px;
-            padding: 0.9rem 1rem;
+        .tip {
             margin-top: 0.85rem;
-            color: var(--ink);
-        }
-        .mnemonic strong { color: var(--primary); }
-
-        .danger-pill {
-            background: rgba(255,107,122,0.14);
-            border-color: rgba(255,107,122,0.3);
-            color: var(--danger);
+            padding: 0.7rem 0.9rem;
+            background: var(--surface-2);
+            border-left: 3px solid var(--red);
+            border-radius: var(--radius-sm);
+            font-size: 0.9rem;
+            color: var(--text-2);
         }
 
-        /* ── Clinical diagram frames ── */
+        .tip strong { color: var(--text); font-weight: 600; }
+
+        /* ── Admin ────────────────────────────────────────────────────────── */
+        .library-card { display: flex; flex-direction: column; gap: 0.6rem; }
+        .library-card h3 { margin: 0; padding: 0; font-size: 1.05rem; }
+        .library-card p { margin: 0; }
+        .library-card code { background: var(--surface-2); color: var(--text-2); padding: 0.1rem 0.35rem; border-radius: 3px; }
+
+        .st-key-admin-login {
+            max-width: 440px;
+            margin: 2.5rem auto 0;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: var(--radius);
+            padding: 2rem 2rem 1.5rem;
+        }
+
+        /* ── Diagram frames ───────────────────────────────────────────────── */
         .diag-frame {
-            margin: 1rem 0;
-            border-radius: 10px;
+            margin: 0 0 1.25rem;
+            border-radius: var(--radius);
             overflow: hidden;
             border: 1px solid var(--line);
-            background: var(--surface-strong);
+            background: var(--surface);
         }
+
         .diag-title-bar {
             display: flex;
             align-items: center;
             gap: 0.55rem;
-            padding: 0.42rem 0.75rem;
-            background: rgba(255,255,255,0.05);
+            padding: 0.45rem 0.8rem;
+            background: var(--surface-2);
             border-bottom: 1px solid var(--line);
         }
+
         .diag-badge {
             font-size: 0.68rem;
-            font-weight: 800;
+            font-weight: 700;
             letter-spacing: 0.12em;
             text-transform: uppercase;
-            padding: 0.15rem 0.48rem;
+            padding: 0.12rem 0.45rem;
             border-radius: 3px;
+            border: 1px solid var(--line-strong);
+            color: var(--text-2);
         }
-        .diag-badge-ecg  { background:#0d2e14; color:#33ff88; border:1px solid rgba(51,255,136,0.4); }
-        .diag-badge-lab  { background:#0d1e38; color:#60a5fa; border:1px solid rgba(96,165,250,0.4); }
-        .diag-badge-film { background:#222;    color:#bbb;    border:1px solid rgba(187,187,187,0.3); }
-        .diag-badge-us   { background:#071e0e; color:#44cc77; border:1px solid rgba(68,204,119,0.4); }
-        .diag-badge-histo{ background:#200838; color:#c084fc; border:1px solid rgba(192,132,252,0.4); }
-        .diag-badge-dflt { background:var(--soft); color:var(--primary); border:1px solid rgba(244,192,106,0.35); }
-        .diag-badge-info { font-size:0.71rem; color:var(--muted); letter-spacing:0.05em; }
+
+        .diag-badge-info { font-size: 0.72rem; color: var(--text-3); letter-spacing: 0.04em; }
+
         .diag-footer {
-            padding: 0.48rem 0.82rem;
-            font-size: 0.81rem;
-            color: var(--muted);
+            padding: 0.5rem 0.85rem;
+            font-size: 0.82rem;
+            color: var(--text-2);
             border-top: 1px solid var(--line);
             line-height: 1.5;
         }
-        .lab-table { width:100%; border-collapse:collapse; font-size:0.9rem; }
+
+        .code-block {
+            margin: 0;
+            padding: 1rem 1.1rem;
+            font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+            font-size: 0.92rem;
+            line-height: 1.6;
+            color: #e6e6e6;
+            background: #0d0d0d;
+            white-space: pre-wrap;
+            overflow-x: auto;
+        }
+
+        .lab-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
         .lab-table th {
-            background: rgba(255,255,255,0.06);
-            padding: 0.42rem 0.8rem;
+            background: var(--surface-2);
+            padding: 0.45rem 0.85rem;
             text-align: left;
-            font-size: 0.74rem;
+            font-size: 0.72rem;
             letter-spacing: 0.08em;
             text-transform: uppercase;
-            color: var(--muted);
+            color: var(--text-3);
             border-bottom: 1px solid var(--line);
         }
-        .lab-table td { padding:0.38rem 0.8rem; border-bottom:1px solid rgba(255,242,224,0.07); }
-        .lab-val { font-weight:700; color:var(--primary); font-family:monospace; font-size:0.96rem; }
+        .lab-table td { padding: 0.4rem 0.85rem; border-bottom: 1px solid var(--line); }
+        .lab-val { font-weight: 700; color: var(--text); font-family: ui-monospace, Menlo, monospace; }
 
-        .stButton > button {
-            background: var(--primary);
-            border: 1px solid var(--primary);
-            color: #ffffff;
-            border-radius: 5px;
-            padding: 0.32rem 0.82rem;
-            font-size: 0.86rem;
-            font-weight: 700;
-            min-height: 2rem;
-            transition: background 140ms ease, border 140ms ease, transform 140ms ease;
+        /* ── Loading screen (the one playful moment) ──────────────────────── */
+        /* Utility elements (stylesheets, cookie writers, loader) must not take layout space. */
+        div[data-testid="stElementContainer"]:has(style),
+        div[data-testid="stElementContainer"]:has(iframe[data-testid="stIFrame"]),
+        div[data-testid="stElementContainer"]:has(.boot-layer) {
+            position: absolute !important;
+            width: 0 !important;
+            height: 0 !important;
+            overflow: visible !important;
         }
 
-        .stButton > button:hover {
-            background: var(--primary-dark);
-            border-color: var(--primary-dark);
-            color: #ffffff;
-            transform: translateY(-1px);
+        .boot-screen {
+            position: fixed;
+            inset: 0;
+            z-index: 1000000;
+            display: grid;
+            place-items: center;
+            background: #000;
+            animation: bootExit 450ms ease 1.75s forwards;
+        }
+
+        .boot-core { display: flex; flex-direction: column; align-items: center; gap: 1.4rem; }
+
+        .boot-grid { display: grid; grid-template-columns: repeat(3, 18px); gap: 5px; }
+
+        .boot-grid span {
+            width: 18px;
+            height: 18px;
+            border-radius: 3px;
+            background: var(--red);
+            animation: bootWave 1.2s ease-in-out infinite;
+        }
+
+        .boot-grid span:nth-child(1) { animation-delay: 0.2s; }
+        .boot-grid span:nth-child(2) { animation-delay: 0.3s; background: var(--red-dark); }
+        .boot-grid span:nth-child(3) { animation-delay: 0.4s; }
+        .boot-grid span:nth-child(4) { animation-delay: 0.1s; background: var(--red-dark); }
+        .boot-grid span:nth-child(5) { animation-delay: 0.2s; }
+        .boot-grid span:nth-child(6) { animation-delay: 0.3s; background: var(--red-dark); }
+        .boot-grid span:nth-child(7) { animation-delay: 0s; }
+        .boot-grid span:nth-child(8) { animation-delay: 0.1s; background: var(--red-dark); }
+        .boot-grid span:nth-child(9) { animation-delay: 0.2s; }
+
+        .boot-word { color: var(--red); font-size: 1.35rem; font-weight: 800; letter-spacing: 0.32em; text-indent: 0.32em; }
+
+        .boot-bar { width: 180px; height: 2px; background: #222; overflow: hidden; border-radius: 2px; }
+        .boot-bar span { display: block; height: 100%; width: 0; background: var(--red); animation: bootLoad 1.6s var(--ease) forwards; }
+
+        @keyframes bootWave {
+            0%, 70%, 100% { transform: scale(1); opacity: 1; }
+            35% { transform: scale(0.25); opacity: 0.35; }
+        }
+
+        @keyframes bootLoad { to { width: 100%; } }
+        @keyframes bootExit { to { opacity: 0; visibility: hidden; } }
+
+        /* ── Responsive ───────────────────────────────────────────────────── */
+        @media (max-width: 640px) {
+            .st-key-topnav [data-testid="stHorizontalBlock"] { flex-wrap: nowrap; gap: 0.25rem; }
+            .st-key-topnav [data-testid="stColumn"] { width: auto !important; min-width: 0 !important; flex: 0 0 auto !important; }
+            .st-key-topnav [data-testid="stColumn"]:nth-child(2) { flex: 1 1 auto !important; }
+            .st-key-topnav [data-testid="stColumn"]:first-child button p { font-size: 1.2rem !important; }
+            .st-key-topnav button { padding-left: 0.5rem; padding-right: 0.5rem; }
         }
 
         @media (max-width: 820px) {
-            .dashboard-shell { min-height: auto; padding: 2.2rem 1rem; }
-            .dashboard-panel { width: 100%; }
-            .landing-metrics, .feature-strip { grid-template-columns: 1fr; }
-            .motion-stage { opacity: 0.25; }
-            .med-orbit, .doctor-figure, .leaf, .flower { display: none; }
+            .st-key-hero { padding-top: 1.5rem; }
+            .hero-copy p { font-size: 1rem; }
+            .step { display: flex; align-items: baseline; gap: 0.85rem; padding: 0.85rem 1rem; }
+            .step h3 { margin: 0; font-size: 0.98rem; }
+            .step p { display: none; }
+            .steps { gap: 0.6rem; margin-top: 1.75rem; }
+            .horizon { bottom: -94vh; left: -60%; right: -60%; }
+            .orbit-2 { display: none; }
+            .steps { grid-template-columns: 1fr; }
+            .result-hero { grid-template-columns: 1fr; justify-items: start; padding: 1.5rem; }
+            .answer-grid { grid-template-columns: 1fr; }
+            .question-card { padding: 1.25rem; }
+            .question-card .q-text { font-size: 1.12rem; }
         }
 
-        @media (min-width: 821px) and (max-width: 1100px) {
-            .feature-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        @media (max-width: 640px) and (max-height: 720px) {
+            .hero-copy p { display: none; }
         }
 
-        @media (prefers-reduced-motion: reduce) {
-            .stApp::before,
-            .dashboard-shell::before,
-            .user-hero::before,
-            .portal-hero::before,
-            .card::before,
-            .vignette-card::before,
-            .result-card::before,
-            .quiz-card::before,
-            .insight-card::before,
-            .feedback-panel::before,
-            .med-orbit,
-            .doctor-figure,
-            .leaf,
-            .flower,
-            .pulse-node {
-                animation: none !important;
-            }
-        }
-
-        .stButton > button:focus:not(:active) {
-            border-color: var(--accent);
-            box-shadow: 0 0 0 0.18rem rgba(182, 95, 42, 0.22);
-        }
-
-        /* Sign-in ghost link — same-tab navigation, styled as outline button */
-        a.cta-signin-link {
-            display: block;
-            text-align: center;
-            text-decoration: none;
-            background: transparent;
-            border: 1.5px solid rgba(220, 20, 60, 0.55);
-            color: #f8f0f0;
-            font-size: 1rem;
-            font-weight: 600;
-            padding: 0.65rem 2rem;
-            letter-spacing: 0.06em;
-            border-radius: 6px;
-            transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
-            margin: 0.35rem 0;
-        }
-        a.cta-signin-link:hover {
-            background: rgba(220, 20, 60, 0.12);
-            border-color: var(--primary);
-            color: #ffffff;
-            transform: translateY(-1px);
-        }
-
-        div[data-testid="stMetric"] {
-            background: var(--surface);
-            border: 1px solid var(--line);
-            border-radius: 8px;
-            padding: 1rem;
-            box-shadow: 0 8px 24px rgba(55, 45, 31, 0.07);
-        }
-
-        /* ── Safe glass animations: box-shadow glow, gradient shifts, text shimmer ── */
-
-        @keyframes borderGlow {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(220,20,60,0), 0 12px 30px rgba(0,0,0,0.08); }
-            50% { box-shadow: 0 0 0 2px rgba(220,20,60,0.18), 0 18px 45px rgba(220,20,60,0.08); }
-        }
-
-        @keyframes heroGlow {
-            0%, 100% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.055), 0 28px 70px rgba(0,0,0,0.30), 0 0 60px rgba(220,20,60,0.04); }
-            50% { box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), 0 28px 70px rgba(0,0,0,0.35), 0 0 100px rgba(220,20,60,0.12); }
-        }
-
-        @keyframes shimmerText {
-            0% { background-position: -200% center; }
-            100% { background-position: 200% center; }
-        }
-
-        @keyframes fillGrow {
-            from { width: 0%; }
-        }
-
-        @keyframes orbitPulse {
-            0%, 100% { opacity: 0.55; transform: scale(1); }
-            50% { opacity: 0.85; transform: scale(1.06); }
-        }
-
-        @keyframes metricPop {
-            0% { transform: scale(0.95); opacity: 0; }
-            100% { transform: scale(1); opacity: 1; }
-        }
-
-        /* Hero: pulsing glow — safe on the element itself */
-        .user-hero {
-            animation: heroGlow 6s ease-in-out infinite;
-        }
-
-        /* Landing shell: subtle border glow cycle */
-        .dashboard-shell {
-            animation: borderGlow 8s ease-in-out infinite;
-        }
-
-        /* All cards: hover lift + glow */
-        .card, .vignette-card, .result-card, .quiz-card, .insight-card, .feedback-panel {
-            transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
-        }
-        .card:hover, .vignette-card:hover, .result-card:hover,
-        .quiz-card:hover, .insight-card:hover, .feedback-panel:hover {
-            transform: translateY(-3px);
-            box-shadow: 0 22px 55px rgba(0,0,0,0.22), 0 0 0 1px rgba(220,20,60,0.28);
-            border-color: rgba(220,20,60,0.35);
-        }
-
-        /* Vignette card: animated left-border shimmer */
-        .vignette-card {
-            border-left: 4px solid var(--primary);
-            background: linear-gradient(
-                to right,
-                rgba(220,20,60,0.06) 0%,
-                rgba(15,1,8,0.96) 6%
-            );
-        }
-
-        /* Shimmer heading on hero */
-        .user-hero h1, .dashboard-panel h1 {
-            background: linear-gradient(
-                90deg,
-                #f8f0f0 0%, #f8f0f0 30%,
-                rgba(220,20,60,0.9) 50%,
-                #f8f0f0 70%, #f8f0f0 100%
-            );
-            background-size: 200% auto;
-            background-clip: text;
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            animation: shimmerText 5s linear infinite;
-        }
-
-        /* Progress fill: animate width in */
-        .progress-fill {
-            animation: fillGrow 0.8s ease-out both;
-        }
-
-        /* Metric card: pop-in */
-        div[data-testid="stMetric"] {
-            animation: metricPop 0.4s ease-out both;
-        }
-
-        /* Orbit: pulsing opacity on landing shell */
-        .med-orbit {
-            animation: slowSpin 28s linear infinite, orbitPulse 6s ease-in-out infinite;
-        }
-
-        /* Pills: subtle glow on hover */
-        .pill:hover {
-            background: rgba(220,20,60,0.22);
-            box-shadow: 0 0 12px rgba(220,20,60,0.22);
-            cursor: default;
-        }
-
-        /* Nav link: hover glow */
-        .app-nav-link:hover {
-            border-color: rgba(220,20,60,0.45);
-            background: rgba(220,20,60,0.08);
-            color: rgba(248,240,240,0.85);
-            box-shadow: 0 0 20px rgba(220,20,60,0.12);
-        }
-
-        /* Feature tiles: hover border glow */
-        .feature-tile {
-            transition: border-color 180ms ease, box-shadow 180ms ease;
-        }
-        .feature-tile:hover {
-            border-color: rgba(220,20,60,0.35);
-            box-shadow: 0 0 30px rgba(220,20,60,0.08);
-        }
-
-        /* CTA sign-in button: pulsing glow */
-        @keyframes ctaGlow {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(220,20,60,0); }
-            50% { box-shadow: 0 0 20px 4px rgba(220,20,60,0.22); }
-        }
-        a.cta-signin-link {
-            animation: ctaGlow 3s ease-in-out infinite;
+        @media (max-height: 800px) and (min-width: 641px) {
+            .hero-copy p { font-size: 1.02rem; margin-top: 0.8rem; }
+            .hero-copy .eyebrow { margin-bottom: 0.7rem; }
+            .step { padding: 1rem 1.2rem; }
+            .step h3 { margin: 0.35rem 0 0.3rem; }
+            .step p { font-size: 0.9rem; line-height: 1.5; }
         }
 
         @media (prefers-reduced-motion: reduce) {
-            .user-hero, .dashboard-shell, .med-orbit,
-            div[data-testid="stMetric"], .progress-fill,
-            .user-hero h1, .dashboard-panel h1,
-            a.cta-signin-link { animation: none !important; -webkit-text-fill-color: var(--ink) !important; }
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+            .boot-screen { display: none !important; }
         }
-
-        section[data-testid="stSidebar"] { display: none; }
         </style>
         """,
         unsafe_allow_html=True,
     )
-
-
-def default_questions() -> list[dict[str, Any]]:
-    return [
-        {
-            "id": "med-medium-acs-001",
-            "specialty": "Medicine",
-            "difficulty": "Medium",
-            "question": "A 58-year-old man with diabetes and smoking history presents with crushing retrosternal chest pain for 40 minutes, diaphoresis, and nausea. ECG shows ST elevation in leads II, III, and aVF with reciprocal ST depression in I and aVL. Blood pressure is 104/68 mmHg and oxygen saturation is 96% on room air. Which drug should be given immediately if there is no contraindication while arranging reperfusion?",
-            "options": ["Aspirin", "Warfarin", "Digoxin", "Verapamil"],
-            "answer": "Aspirin",
-            "rationale": "Inferior-wall STEMI requires immediate antiplatelet therapy while reperfusion is arranged. Chewed aspirin rapidly inhibits thromboxane-mediated platelet aggregation.",
-            "memory_tip": "MONA-BASH keeps ACS first steps ordered: Morphine, Oxygen if hypoxic, Nitrates, Aspirin, Beta blocker, Anticoagulation, Statin, Heparin.",
-            "red_flags": ["Crushing chest pain", "ST elevation", "Inferior leads II, III, aVF"],
-        },
-        {
-            "id": "pharm-medium-sludge-002",
-            "specialty": "Pharmacology",
-            "difficulty": "Medium",
-            "question": "A farm worker is brought after pesticide exposure with sweating, pinpoint pupils, wheeze, vomiting, bradycardia, excessive salivation, and fasciculations. His clothes smell strongly of chemicals and his oxygen saturation improves after suctioning secretions. Which antidote should be prioritized first to reverse the life-threatening muscarinic features?",
-            "options": ["Atropine", "Flumazenil", "Naloxone", "Vitamin K"],
-            "answer": "Atropine",
-            "rationale": "Organophosphate poisoning causes muscarinic excess. Atropine reverses life-threatening bronchorrhea, bronchospasm, and bradycardia.",
-            "memory_tip": "SLUDGE flags cholinergic toxicity: Salivation, Lacrimation, Urination, Defecation, Gastrointestinal distress, Emesis.",
-            "red_flags": ["Pesticide exposure", "Pinpoint pupils", "Secretions and bradycardia"],
-        },
-        {
-            "id": "obg-medium-pph-003",
-            "specialty": "Obstetrics and Gynecology",
-            "difficulty": "Medium",
-            "question": "A woman has heavy bleeding immediately after vaginal delivery of a macrosomic baby following prolonged labor. The placenta appears complete, the cervix is not visibly torn, and the uterus is soft, enlarged, and boggy on palpation despite ongoing fundal massage. What is the most likely cause of this primary postpartum hemorrhage?",
-            "options": ["Uterine atony", "Cervical tear", "Placenta accreta", "Coagulopathy"],
-            "answer": "Uterine atony",
-            "rationale": "A soft, boggy uterus after delivery indicates failure of myometrial contraction, the most common cause of primary postpartum hemorrhage.",
-            "memory_tip": "The 4 Ts of PPH are Tone, Trauma, Tissue, Thrombin. A boggy uterus is Tone until proven otherwise.",
-            "red_flags": ["Immediate postpartum bleeding", "Soft boggy uterus"],
-        },
-        {
-            "id": "med-medium-dka-004",
-            "specialty": "Medicine",
-            "difficulty": "Medium",
-            "question": "A 19-year-old with type 1 diabetes presents with abdominal pain, Kussmaul breathing, glucose 480 mg/dL, pH 7.14, bicarbonate 9 mEq/L, and serum potassium 3.1 mEq/L. What is the next best step?",
-            "options": ["Start IV insulin immediately", "Give potassium before insulin", "Give sodium bicarbonate", "Restrict IV fluids"],
-            "answer": "Give potassium before insulin",
-            "rationale": "This is DKA, but insulin drives potassium into cells and can precipitate fatal hypokalemia. Potassium must be corrected before insulin when K+ is below 3.3 mEq/L.",
-            "memory_tip": "DKA potassium rule: K less than 3.3, hold insulin and replace K; 3.3 to 5.2, insulin plus K; above 5.2, insulin and monitor.",
-            "red_flags": ["DKA physiology", "Kussmaul breathing", "Potassium 3.1"],
-            "visual_type": "lab_table",
-            "diagram_prompt": "Render a compact ABG/electrolyte table showing glucose 480 mg/dL, pH 7.14, bicarbonate 9 mEq/L, and potassium 3.1 mEq/L.",
-        },
-        {
-            "id": "surg-medium-appy-005",
-            "specialty": "Surgery",
-            "difficulty": "Medium",
-            "question": "A 23-year-old has periumbilical pain that migrated to the right iliac fossa with fever, anorexia, leukocytosis, and rebound tenderness. What is the most appropriate definitive management after resuscitation and antibiotics?",
-            "options": ["Appendectomy", "Colonoscopy", "Oral metronidazole alone", "Immediate steroid therapy"],
-            "answer": "Appendectomy",
-            "rationale": "Migratory pain to the right iliac fossa with localized peritonism is acute appendicitis. Definitive treatment is appendectomy after stabilization and antibiotics.",
-            "memory_tip": "MANTRELS supports appendicitis scoring: Migration, Anorexia, Nausea/vomiting, Tenderness, Rebound, Elevation of temperature, Leukocytosis, Shift left.",
-            "red_flags": ["Migratory pain", "Right iliac fossa rebound", "Fever and leukocytosis"],
-        },
-        {
-            "id": "obg-medium-preeclampsia-006",
-            "specialty": "OBGYN",
-            "difficulty": "Medium",
-            "question": "A 30-year-old primigravida at 34 weeks has BP 168/112 mmHg, headache, visual blurring, proteinuria, and brisk reflexes. Which medication prevents the most feared acute neurologic complication?",
-            "options": ["Magnesium sulfate", "Methyldopa", "Furosemide", "Warfarin"],
-            "answer": "Magnesium sulfate",
-            "rationale": "Severe pre-eclampsia can progress to eclampsia. Magnesium sulfate is used for seizure prophylaxis and treatment.",
-            "memory_tip": "MAG for maternal seizures: Magnesium sulfate protects the brain; antihypertensives protect vessels; delivery cures the disease.",
-            "red_flags": ["Severe BP", "Headache and visual symptoms", "Proteinuria"],
-        },
-        {
-            "id": "med-hard-tb-hiv-007",
-            "specialty": "Medicine",
-            "difficulty": "Hard",
-            "question": "A 36-year-old man with untreated HIV presents with 4 weeks of fever, weight loss, night sweats, and cough. Chest radiograph shows diffuse reticulonodular infiltrates rather than a classic upper-lobe cavity. Sputum CBNAAT detects Mycobacterium tuberculosis with rifampicin sensitivity. CD4 count is 72 cells/mm3, LFTs are normal, and he has no signs of meningitis. After starting standard antitubercular therapy, when should antiretroviral therapy generally be initiated?",
-            "options": ["Within 2 weeks", "After completing intensive phase", "After completing all TB therapy", "Only if viral load remains detectable after TB cure"],
-            "answer": "Within 2 weeks",
-            "rationale": "In TB-HIV coinfection with CD4 below 50 to 100 and no TB meningitis, early ART after ATT initiation reduces mortality, while monitoring for IRIS.",
-            "memory_tip": "TB-HIV timing anchor: low CD4 means early ART; TB meningitis is the major reason to delay because CNS inflammation is dangerous.",
-            "red_flags": ["HIV with CD4 72", "Confirmed rifampicin-sensitive TB", "No meningitis"],
-        },
-        {
-            "id": "surg-hard-trauma-008",
-            "specialty": "Surgery",
-            "difficulty": "Hard",
-            "question": "A 28-year-old motorcyclist arrives after blunt abdominal trauma. He is confused, pale, and diaphoretic with pulse 138/min and BP 78/46 mmHg. Airway is patent after cervical stabilization, oxygen is being given, and two large-bore IV lines are placed. FAST shows free intraperitoneal fluid. Despite rapid crystalloid and packed red cell transfusion, he remains hypotensive. What is the next best management step?",
-            "options": ["Emergency exploratory laparotomy", "CT abdomen with contrast", "Diagnostic peritoneal lavage", "Observation with serial abdominal exams"],
-            "answer": "Emergency exploratory laparotomy",
-            "rationale": "Hemodynamic instability with positive FAST after blunt trauma indicates ongoing intra-abdominal hemorrhage. The patient should go directly to operative control of bleeding, not CT.",
-            "memory_tip": "ATLS decision hook: unstable plus positive FAST equals laparotomy; stable plus positive FAST can go to CT.",
-            "red_flags": ["Shock", "Positive FAST", "No response to resuscitation"],
-            "visual_type": "diagram",
-            "diagram_prompt": "Show a simplified FAST ultrasound panel with free fluid marked in Morrison pouch and pelvis.",
-        },
-        {
-            "id": "obg-hard-ectopic-009",
-            "specialty": "OBGYN",
-            "difficulty": "Hard",
-            "question": "A 27-year-old with 7 weeks of amenorrhea presents with lower abdominal pain and spotting. She is dizzy, pulse is 126/min, BP is 86/54 mmHg, and abdomen is tender with guarding. Urine pregnancy test is positive. Transvaginal ultrasound shows an empty uterus with complex adnexal mass and free fluid in the pouch of Douglas. What is the most appropriate management?",
-            "options": ["Immediate laparoscopy or laparotomy", "Single-dose methotrexate", "Repeat beta-hCG in 48 hours", "Misoprostol for missed abortion"],
-            "answer": "Immediate laparoscopy or laparotomy",
-            "rationale": "This is ruptured ectopic pregnancy with hemodynamic instability and hemoperitoneum. Surgical management is required urgently; methotrexate is for stable selected cases.",
-            "memory_tip": "Ectopic triad: amenorrhea, pain, bleeding. Shock or free fluid moves the answer from methotrexate to surgery.",
-            "red_flags": ["Positive pregnancy test", "Empty uterus", "Shock with free fluid"],
-            "visual_type": "ultrasound_prompt",
-            "diagram_prompt": "Transvaginal ultrasound description: empty uterus, complex right adnexal mass, and free fluid in pouch of Douglas.",
-        },
-    ]
 
 
 def initialize_state() -> None:
@@ -1293,6 +1207,27 @@ def reset_attempt() -> None:
     st.session_state["result_saved"] = False
     st.session_state["attempt_id"] = None
     st.session_state["feedback_submitted"] = False
+    st.session_state.pop("last_answer", None)
+    st.session_state.pop("finished_at", None)
+
+
+def render_boot_screen() -> None:
+    """Show the branded loading screen once per browser session.
+
+    The slot is rendered on every run so element positions stay stable and
+    the animation never replays on reruns.
+    """
+    markup = ""
+    if not st.session_state.get("_boot_shown"):
+        st.session_state["_boot_shown"] = True
+        markup = (
+            '<div class="boot-screen" aria-hidden="true"><div class="boot-core">'
+            f'<div class="boot-grid">{"<span></span>" * 9}</div>'
+            '<div class="boot-word">QUIZREPO</div>'
+            '<div class="boot-bar"><span></span></div>'
+            "</div></div>"
+        )
+    st.markdown(f'<div class="boot-layer">{markup}</div>', unsafe_allow_html=True)
 
 
 def start_registration(quiz_id: str) -> None:
@@ -1308,13 +1243,90 @@ def get_active_quiz() -> Optional[dict[str, Any]]:
     return None
 
 
+def subject_options(extra: Optional[list] = None) -> list[str]:
+    """Built-in subjects plus any custom subjects already used by saved quizzes."""
+    options = list(QUIZ_SUBJECTS)
+    custom: list[str] = list(extra or [])
+    for quiz in st.session_state.get("quizzes", []) or []:
+        custom.extend(quiz.get("subjects", []) or [])
+        custom.extend(q.get("specialty", "") for q in quiz.get("questions", []) or [])
+    for subject in custom:
+        if subject and subject not in options:
+            options.append(subject)
+    return options
+
+
+def quiz_scoring(quiz: Optional[dict]) -> tuple[int, int]:
+    """Return (points for correct, points for wrong) for a quiz."""
+    scoring = (quiz or {}).get("scoring")
+    if isinstance(scoring, dict):
+        try:
+            return int(scoring.get("correct", 1)), int(scoring.get("wrong", 0))
+        except (TypeError, ValueError):
+            pass
+    return LEGACY_SCORING
+
+
+def scoring_label(quiz: Optional[dict]) -> str:
+    correct, wrong = quiz_scoring(quiz)
+    wrong_text = f"−{abs(wrong)}" if wrong < 0 else str(wrong)
+    return f"+{correct} / {wrong_text}"
+
+
+def performance_headline(accuracy: float) -> str:
+    if accuracy >= 90:
+        return "Excellent result"
+    if accuracy >= 75:
+        return "Strong result"
+    if accuracy >= 50:
+        return "Good effort"
+    return "Keep practising"
+
+
+def estimated_minutes(question_count: int) -> int:
+    return max(1, round(question_count * 0.75))
+
+
+def format_duration(seconds: float) -> str:
+    seconds = max(0, int(seconds))
+    minutes, secs = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs:02d}s"
+    return f"{secs}s"
+
+
+def format_timestamp(value: str) -> str:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).strftime("%d %b %Y, %H:%M")
+    except (TypeError, ValueError):
+        return str(value or "")[:16].replace("T", " ")
+
+
+def page_header(title: str, subtitle: str = "", eyebrow: str = "") -> None:
+    parts = ['<div class="page-header">']
+    if eyebrow:
+        parts.append(f'<div class="eyebrow">{_html.escape(eyebrow)}</div>')
+    parts.append(f"<h1>{_html.escape(title)}</h1>")
+    if subtitle:
+        parts.append(f"<p>{_html.escape(subtitle)}</p>")
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
+
+
+def is_default_tip(tip: str) -> bool:
+    return not tip or tip in LEGACY_MEMORY_TIPS
+
+
 def validate_question(raw: dict[str, Any], index: int) -> dict[str, Any]:
     required = ["specialty", "difficulty", "question", "options", "answer", "rationale", "memory_tip"]
     for field in required:
         if field not in raw:
             raise ValueError(f"Question {index + 1} is missing {field}.")
-    if not isinstance(raw["options"], list) or len(raw["options"]) != 4:
-        raise ValueError(f"Question {index + 1} must have exactly four options.")
+    if not isinstance(raw["options"], list) or not 2 <= len(raw["options"]) <= 6:
+        raise ValueError(f"Question {index + 1} must have between two and six options.")
     if raw["answer"] not in raw["options"]:
         raise ValueError(f"Question {index + 1} answer must match one option exactly.")
     difficulty = str(raw["difficulty"]).title()
@@ -1603,7 +1615,7 @@ def _normalize_quizzes(data: list) -> list:
             q.setdefault("diagram_prompt", "")
             q.setdefault("diagram_image",  "")
             q.setdefault("rationale",      "")
-            q.setdefault("memory_tip",     "Review this topic in your NEET PG notes.")
+            q.setdefault("memory_tip",     DEFAULT_MEMORY_TIP)
             q.setdefault("red_flags",      [])
     return data
 
@@ -1816,24 +1828,6 @@ def _sign_out_and_return_home() -> None:
     st.rerun()
 
 
-def render_user_top_actions(show_history: bool = True) -> None:
-    auth_user = _get_auth_user() if _clerk_auth_available() else None
-    if not auth_user:
-        return
-    cols = st.columns([5, 1, 1] if show_history else [6, 1])
-    if show_history:
-        with cols[1]:
-            if st.button("My History", key="top-my-history", use_container_width=True):
-                navigate("user_history")
-                st.rerun()
-        signout_col = cols[2]
-    else:
-        signout_col = cols[1]
-    with signout_col:
-        if st.button("Sign out", key="top-sign-out", use_container_width=True):
-            _sign_out_and_return_home()
-
-
 # ── PDF parsing helpers ──────────────────────────────────────────────────────
 
 def _extract_pdf_text(file_bytes: bytes) -> str:
@@ -1858,9 +1852,9 @@ def _clean_pdf_text(text: str) -> str:
     return text.strip()
 
 
-def _parse_neet_question_paper(text: str) -> list:
+def _parse_structured_question_paper(text: str) -> list:
     """
-    Parse 'Question N / Type / Difficulty / vignette / options / Hint' format.
+    Parse 'Question N / Type / Difficulty / stem / options / Hint' format.
     Extracts difficulty, diagram flag, and hint for each question.
     """
     questions = []
@@ -1946,13 +1940,13 @@ def _parse_question_paper(text: str) -> list:
     """Dispatcher: detect format and call the correct parser."""
     text = _clean_pdf_text(text)
     if re.search(r"(?:^|\n)Question\s+\d+\s*\n", text):
-        return _parse_neet_question_paper(text)
+        return _parse_structured_question_paper(text)
     return _parse_numbered_question_paper(text)
 
 
-def _parse_neet_answer_key(text: str) -> dict:
+def _parse_structured_answer_key(text: str) -> dict:
     """
-    Parse NEET answer key format:
+    Parse structured answer key format:
       [CORRECT] A. option text   ← correct answer marker
       Correct Answer: A          ← fallback
       Explanation: ...           ← rationale
@@ -2025,9 +2019,9 @@ def _parse_answer_key(text: str) -> dict:
     """Dispatcher: detect format and call the correct parser."""
     text = _clean_pdf_text(text)
     if re.search(r"\[CORRECT\]", text) or re.search(r"Memory Tip:", text):
-        return _parse_neet_answer_key(text)
+        return _parse_structured_answer_key(text)
     if re.search(r"(?:^|\n)Question\s+\d+\s*\n", text):
-        return _parse_neet_answer_key(text)
+        return _parse_structured_answer_key(text)
     return _parse_simple_answer_key(text)
 
 
@@ -2036,7 +2030,7 @@ def _merge_pdf_questions(parsed_qs: list, answers: dict, subjects: list, default
     Merge parsed questions with answer key.
     Uses per-question difficulty from the question paper.
     Uses hint as memory_tip fallback if answer key provides none.
-    Sets visual_type=clinical_image for questions that had a diagram marker.
+    Sets visual_type=image for questions that had a diagram marker.
     Rotates through `subjects` when assigning specialty.
     """
     merged = []
@@ -2044,7 +2038,7 @@ def _merge_pdf_questions(parsed_qs: list, answers: dict, subjects: list, default
     sub_count = len(subjects)
     for idx_q, q in enumerate(parsed_qs):
         num = q["num"]
-        specialty  = subjects[idx_q % sub_count] if sub_count else "Medicine"
+        specialty  = subjects[idx_q % sub_count] if sub_count else DEFAULT_SUBJECT
         difficulty = q.get("difficulty", default_difficulty)
         has_diagram = q.get("has_diagram", False)
         hint = q.get("hint", "")
@@ -2067,11 +2061,11 @@ def _merge_pdf_questions(parsed_qs: list, answers: dict, subjects: list, default
             "options": q["options"],
             "answer": answer_text,
             "rationale": rationale,
-            "memory_tip": memory_tip or "Review this topic in your NEET PG notes.",
+            "memory_tip": memory_tip or DEFAULT_MEMORY_TIP,
             "red_flags": [],
-            "visual_type": "clinical_image" if has_diagram else "none",
+            "visual_type": "image" if has_diagram else "none",
             "diagram_prompt": (
-                "See the clinical diagram/image referenced in this question for additional visual context."
+                "See the diagram/image referenced in this question for additional visual context."
                 if has_diagram else ""
             ),
             "diagram_image": q.get("diagram_image", ""),
@@ -2300,7 +2294,7 @@ def _histo_svg(prompt: str) -> str:
 
 
 def render_diagram(visual_type: str, prompt: str) -> None:
-    """Render a clinical diagram/investigation as a styled SVG or table."""
+    """Render a question diagram (code, chart, lab table, scan, …) as styled HTML."""
     if not visual_type or visual_type == "none" or not prompt:
         return
     vt = visual_type.lower()
@@ -2347,36 +2341,69 @@ def render_diagram(visual_type: str, prompt: str) -> None:
             + _histo_svg(prompt)
             + '<div class="diag-footer">' + prompt + '</div></div>'
         )
+    elif vt == "code":
+        html = (
+            '<div class="diag-frame">'
+            '<div class="diag-title-bar"><span class="diag-badge diag-badge-code">CODE</span></div>'
+            '<pre class="code-block">' + _html.escape(prompt).replace("\n", "&#10;") + '</pre></div>'
+        )
     else:
         html = (
             '<div class="diag-frame">'
-            '<div class="diag-title-bar"><span class="diag-badge diag-badge-dflt">' + visual_type.upper() + '</span></div>'
-            '<div style="padding:1rem;color:var(--muted);font-size:0.9rem">' + prompt + '</div></div>'
+            '<div class="diag-title-bar"><span class="diag-badge diag-badge-dflt">' + _html.escape(visual_type.replace("_", " ").upper()) + '</span></div>'
+            '<div style="padding:1rem;color:var(--text-2);font-size:0.9rem">' + _html.escape(prompt) + '</div></div>'
         )
 
     st.markdown(html, unsafe_allow_html=True)
 
 
-def render_hero() -> None:
-    st.markdown(
-        """
-        <div class="hero">
-            <h1>NEET PG Clinical Vignette Dashboard</h1>
-            <p>Attempt published NEET PG clinical drills or sign in as admin to prepare medium and hard vignette-based quizzes.</p>
-            <div class="pill-row">
-                <span class="pill">Medium + hard only</span>
-                <span class="pill">Long clinical stems</span>
-                <span class="pill">Diagram-style items</span>
-                <span class="pill">Published quizzes</span>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+def render_top_nav() -> None:
+    stage = st.session_state.get("stage", "landing")
+    auth_user = _get_auth_user() if _clerk_auth_available() else None
+    is_admin = bool(st.session_state.get("admin_authenticated"))
 
+    with st.container(key="topnav"):
+        if stage == "quiz_active":
+            # Keep the player distraction-free; leaving is an explicit action inside the quiz.
+            st.markdown('<div class="eyebrow" style="font-size:1.55rem;letter-spacing:0.01em;margin:0.2rem 0">QuizRepo</div>', unsafe_allow_html=True)
+            return
 
-def render_sidebar() -> None:
-    return
+        items: list[tuple[str, str, str]] = [("quizzes", "Quizzes", "public_dashboard")]
+        if auth_user:
+            items.append(("history", "History", "user_history"))
+        if is_admin or not auth_user or _is_admin_email():
+            items.append(("admin", "Admin", "admin_dashboard" if is_admin else "admin_login"))
+        active = {
+            "public_dashboard": "quizzes", "registration": "quizzes", "results": "quizzes",
+            "user_history": "history", "admin_login": "admin", "admin_dashboard": "admin",
+        }.get(stage, "")
+        show_sign_in = not auth_user and not is_admin and _clerk_auth_available()
+        show_sign_out = bool(auth_user or is_admin)
+
+        widths = [3.2, 4] + [0.9] * len(items) + ([1.1] if show_sign_in or show_sign_out else [])
+        cols = st.columns(widths, vertical_alignment="center")
+        with cols[0]:
+            if st.button("QuizRepo", key="nav-home", type="tertiary"):
+                navigate("landing")
+                st.rerun()
+        for col, (key, label, target) in zip(cols[2:], items):
+            with col:
+                if st.button(label, key=f"nav-{key}", type="tertiary", use_container_width=True):
+                    navigate(target)
+                    st.rerun()
+        if show_sign_out:
+            with cols[-1]:
+                if st.button("Sign out", key="nav-sign-out", use_container_width=True):
+                    _sign_out_and_return_home()
+        elif show_sign_in:
+            auth_url = _clerk_build_auth_url()
+            if auth_url:
+                cols[-1].markdown(f'<a class="btn-primary" href="{_html.escape(auth_url)}">Sign in</a>', unsafe_allow_html=True)
+        if active:
+            st.markdown(
+                f"<style>.st-key-nav-{active} button p {{ color: var(--text) !important; font-weight: 700 !important; }}</style>",
+                unsafe_allow_html=True,
+            )
 
 
 def _compute_user_stats(email: str) -> Optional[dict]:
@@ -2427,190 +2454,156 @@ def _compute_user_stats(email: str) -> Optional[dict]:
     }
 
 
+def _bar_rows(rows: list[tuple[str, int, str]]) -> str:
+    """rows: (label, percent, value text)."""
+    return "".join(
+        '<div class="bar-row">'
+        f'<span class="label" title="{_html.escape(label)}">{_html.escape(label)}</span>'
+        f'<div class="bar"><span style="width:{max(0, min(100, pct))}%"></span></div>'
+        f'<span class="value">{_html.escape(value)}</span>'
+        "</div>"
+        for label, pct, value in rows
+    )
+
+
+SPACE_FIELD_WIDTH = 2560
+SPACE_FIELD_HEIGHT = 1200
+
+
+def _star_shadows(count: int, seed: int, red_every: int = 0) -> str:
+    """Deterministic box-shadow star map for one starfield layer."""
+    rng = random.Random(seed)
+    stars = []
+    for i in range(count):
+        x, y = rng.randint(0, SPACE_FIELD_WIDTH), rng.randint(0, SPACE_FIELD_HEIGHT)
+        if red_every and i % red_every == 0:
+            colour = "rgba(229,9,20,0.75)"
+        else:
+            colour = f"rgba(255,255,255,{rng.uniform(0.25, 0.9):.2f})"
+        stars.append(f"{x}px {y}px {colour}")
+    return ",".join(stars)
+
+
+def _space_scene_html(orbit: bool = True) -> str:
+    """Full-viewport animated backdrop for the landing screen (pure CSS)."""
+    layers = []
+    for name, count, seed, red_every in (("far", 260, 11, 0), ("mid", 110, 23, 9), ("near", 36, 37, 5)):
+        shadows = _star_shadows(count, seed, red_every)
+        layers.append(
+            f'<div class="star-layer star-{name}">'
+            f'<i style="box-shadow:{shadows}"></i>'
+            f'<i style="top:{SPACE_FIELD_HEIGHT}px;box-shadow:{shadows}"></i>'
+            "</div>"
+        )
+    extras = ""
+    if orbit:
+        extras = (
+            '<div class="orbit orbit-1"><div class="orbit-path"><span class="satellite"></span></div></div>'
+            '<div class="orbit orbit-2"><div class="orbit-path"></div></div>'
+            '<span class="shooting-star s1"></span><span class="shooting-star s2"></span>'
+        )
+    return f'<div class="space" aria-hidden="true">{"".join(layers)}{extras}<div class="horizon"></div></div>'
+
+
 def render_landing() -> None:
     auth_user = _get_auth_user() if _clerk_auth_available() else None
 
-    # ── TOP NAV (always rendered) ─────────────────────────────────────────────────────────
-    admin_link = '<a href="?view=admin" target="_self" class="app-nav-link">Admin &rarr;</a>' if (not auth_user or _is_admin_email()) else ''
-    st.markdown(
-        f"""
-        <div class="app-topbar">
-            <span class="app-brand">QuizRepo</span>
-            {admin_link}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    render_user_top_actions()
-
-    # ── LOGGED-IN: PERSONALISED DASHBOARD ──────────────────────────────────────────────
     if auth_user:
-        stats = _compute_user_stats(auth_user["email"])
-
-        st.markdown(
-            f"""
-            <div class="user-hero">
-                <div class="user-hero-content">
-                    <div class="eyebrow">Welcome back</div>
-                    <h1>{_html.escape(auth_user['name'])}</h1>
-                    <p>{_html.escape(auth_user['email'])} · Your progress, weak areas, and recent attempts stay synced across sessions.</p>
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-        # Action buttons
-        ca, cb = st.columns([2, 1])
-        with ca:
-            if st.button("📚  Browse & Attempt Quizzes", use_container_width=True):
+        name = (auth_user.get("name") or auth_user.get("email") or "").strip()
+        first_name = name.split()[0] if name else "there"
+        st.markdown(_space_scene_html(orbit=False), unsafe_allow_html=True)
+        with st.container(key="welcome"):
+            page_header(f"Welcome back, {first_name}", "Pick up where you left off or start something new.")
+        c1, c2, _ = st.columns([1, 1, 3])
+        with c1:
+            if st.button("Browse quizzes", type="primary", use_container_width=True):
                 navigate("public_dashboard")
                 st.rerun()
-        with cb:
-            if st.button("My Full History", use_container_width=True):
+        with c2:
+            if st.button("View history", use_container_width=True):
                 navigate("user_history")
                 st.rerun()
 
+        stats = _compute_user_stats(auth_user["email"])
         if not stats:
-            st.info("You haven't completed any quizzes yet. Click **Browse & Attempt Quizzes** to get started.")
+            st.markdown(
+                '<div class="empty-state" style="margin-top:2rem"><h3>No attempts yet</h3>'
+                "<p>Your scores and subject performance will appear here after your first quiz.</p></div>",
+                unsafe_allow_html=True,
+            )
             return
 
-        # Summary metrics
-        st.markdown('<div class="section-kicker">Performance</div><h2 class="section-title">Your study dashboard</h2>', unsafe_allow_html=True)
+        st.markdown('<h2 class="section-title">Overview</h2>', unsafe_allow_html=True)
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Quizzes taken",     stats["total_quizzes"])
-        m2.metric("Avg accuracy",      f"{stats['avg_accuracy']}%")
-        m3.metric("Best accuracy",     f"{stats['best_accuracy']}%")
-        m4.metric("Questions answered",stats["total_questions"])
+        m1.metric("Quizzes taken", stats["total_quizzes"])
+        m2.metric("Average accuracy", f"{stats['avg_accuracy']}%")
+        m3.metric("Best accuracy", f"{stats['best_accuracy']}%")
+        m4.metric("Questions answered", stats["total_questions"])
 
-        # Weak areas + strong areas
-        perf_col, recent_col = st.columns([1, 1])
-        with perf_col:
-            st.markdown('<div class="insight-card"><strong>Subject signal</strong>', unsafe_allow_html=True)
-            if stats["weak_subjects"]:
-                for subj, pct in stats["weak_subjects"]:
-                    colour = "#dc143c" if pct < 50 else "#e06030"
-                    st.markdown(
-                        f'<div class="progress-row">'
-                        f'<span>{_html.escape(subj)}</span>'
-                        f'<div class="progress-track"><div class="progress-fill" style="width:{pct}%;background:{colour}"></div></div>'
-                        f'<span style="color:var(--muted)">{pct}%</span>'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-            if stats["strong_subjects"]:
-                for subj, pct in stats["strong_subjects"][:3]:
-                    st.markdown(
-                        f'<div class="progress-row">'
-                        f'<span>{_html.escape(subj)}</span>'
-                        f'<div class="progress-track"><div class="progress-fill" style="width:{pct}%;background:#22c55e"></div></div>'
-                        f'<span style="color:var(--muted)">{pct}%</span>'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-            st.markdown('</div>', unsafe_allow_html=True)
-
-        with recent_col:
-            st.markdown('<div class="insight-card"><strong>Recent attempts</strong>', unsafe_allow_html=True)
-            for att in stats["recent_attempts"]:
-                acc    = att.get("accuracy", 0)
-                colour = "#22c55e" if acc >= 70 else ("#e06030" if acc >= 50 else "#dc143c")
-                st.markdown(
-                    f'<div class="recent-row">'
-                    f'<span>{_html.escape(att.get("quiz_title","Quiz"))}</span>'
-                    f'<span style="color:{colour};font-weight:700">{acc}%</span>'
-                    f'<span style="color:var(--muted)">{att.get("completed_at","")[:10]}</span>'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-            st.markdown('</div>', unsafe_allow_html=True)
-
-        # Improvement suggestions
+        subjects = sorted(stats["subject_avg"].items(), key=lambda kv: kv[1])[:8]
+        subject_rows = _bar_rows([(s, p, f"{p}%") for s, p in subjects])
+        focus = ""
         if stats["weak_subjects"]:
-            worst = stats["weak_subjects"][:2]
-            suggestions = ", ".join(s for s, _ in worst)
-            st.info(
-                f"👉 Focus on **{suggestions}** in your next session. "
-                f"Quiz yourself on dedicated {suggestions.split(',')[0]} paper to push past the plateau."
-            )
+            names = ", ".join(_html.escape(s) for s, _ in stats["weak_subjects"][:3])
+            focus = f'<p class="muted" style="margin:0.9rem 0 0;font-size:0.9rem">Focus areas: <strong style="color:var(--text)">{names}</strong></p>'
+        recent_rows = "".join(
+            '<div class="list-row">'
+            f'<span class="title">{_html.escape(a.get("quiz_title", "Quiz"))}</span>'
+            f'<span class="num">{a.get("accuracy", 0)}%</span>'
+            f'<span class="date">{_html.escape(format_timestamp(a.get("completed_at", ""))[:11])}</span>'
+            "</div>"
+            for a in stats["recent_attempts"]
+        )
+        left, right = st.columns(2)
+        left.markdown(f'<div class="panel"><h3>Subject performance</h3>{subject_rows}{focus}</div>', unsafe_allow_html=True)
+        right.markdown(f'<div class="panel"><h3>Recent attempts</h3>{recent_rows}</div>', unsafe_allow_html=True)
         return
 
-    # ── NOT LOGGED IN: CLERK SIGN-IN CALL TO ACTION ────────────────────────────────
-    # Show any auth error from the last code-exchange attempt
     clerk_err = st.session_state.pop("_clerk_error", None)
     if clerk_err:
-        st.error(f"Sign-in error (share with developer): {clerk_err}")
+        st.error(f"Sign-in failed: {clerk_err}")
 
-    st.markdown(
-        """
-        <div class="dashboard-shell">
-            <div class="motion-stage" aria-hidden="true">
-                <div class="med-orbit"></div>
-                <div class="doctor-figure"></div>
-                <div class="leaf leaf-one"></div>
-                <div class="leaf leaf-two"></div>
-                <div class="leaf leaf-three"></div>
-                <div class="flower flower-one"></div>
-                <div class="flower flower-two"></div>
-                <div class="pulse-node node-one"></div>
-                <div class="pulse-node node-two"></div>
-                <div class="pulse-node node-three"></div>
-            </div>
-            <div class="dashboard-panel">
-                <div class="eyebrow">NEET PG Practice Platform</div>
-                <h1>QuizRepo</h1>
-                <p>Attempt high-quality clinical vignette quizzes, track your progress per subject,
-                   and get personalised improvement insights after every quiz.</p>
-                <div class="landing-metrics">
-                    <div class="landing-metric"><strong>Medium / Hard</strong><span>No easy one-liners</span></div>
-                    <div class="landing-metric"><strong>Tracked progress</strong><span>Subject-wise analytics</span></div>
-                    <div class="landing-metric"><strong>+4 / -1</strong><span>Exam-style marking</span></div>
-                </div>
-            </div>
-        </div>
-        <div class="feature-strip">
-            <div class="feature-tile"><h3>Clinical stems</h3><p>Long vignette-style questions with investigations, red flags, and next-best-step logic.</p></div>
-            <div class="feature-tile"><h3>Smart progress</h3><p>Every attempt is saved to your profile so you can track improvement over time.</p></div>
-            <div class="feature-tile"><h3>Weak-area alerts</h3><p>After each quiz the dashboard highlights the subjects you need to work on most.</p></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    # Sign-in CTA
     auth_url = _clerk_build_auth_url() if _clerk_auth_available() else ""
-    if auth_url:
+    st.markdown(_space_scene_html(), unsafe_allow_html=True)
+    with st.container(key="hero"):
         st.markdown(
-            f"""
-            <div style="text-align:center;margin:1.4rem 0 0.5rem">
-                <a href="{auth_url}"
-                   style="display:inline-block;text-decoration:none;
-                          background:transparent;
-                          border:1px solid rgba(220,20,60,0.5);
-                          color:#ede0e0;
-                          font-family:'Segoe UI',sans-serif;
-                          font-size:0.86rem;
-                          font-weight:600;
-                          padding:0.44rem 1.6rem;
-                          border-radius:5px;
-                          letter-spacing:0.06em;"
-                >Sign In</a>
-            </div>
-            """,
+            '<div class="hero-copy">'
+            '<div class="eyebrow">Practice · Assess · Improve</div>'
+            "<h1>Quizzes for every subject, all in one place.</h1>"
+            "<p>Take curated quizzes across science, technology, history, aptitude and more. "
+            "Get instant scoring, a per-subject breakdown and explanations for every answer.</p>"
+            "</div>",
             unsafe_allow_html=True,
         )
-    else:
-        _, cta_mid, _ = st.columns([1.5, 1, 1.5])
-        with cta_mid:
-            if st.button("Sign In", use_container_width=True):
-                st.info("⚠\ufe0f Fill in Clerk credentials in `.streamlit/secrets.toml`.")
-    st.caption("Sign in to track your scores and get personalised improvement insights.")
+        if auth_url:
+            _, a, b, _ = st.columns([1, 1, 1, 1])
+            a.markdown(f'<a class="btn-primary" href="{_html.escape(auth_url)}">Sign in</a>', unsafe_allow_html=True)
+            browse_col = b
+        else:
+            _, browse_col, _ = st.columns([1.4, 1, 1.4])
+        with browse_col:
+            if st.button("Browse quizzes", key="hero-browse", type="secondary" if auth_url else "primary", use_container_width=True):
+                navigate("public_dashboard")
+                st.rerun()
+
+    st.markdown(
+        '<div class="steps">'
+        '<div class="step"><div class="step-num">01</div><h3>Choose a quiz</h3>'
+        "<p>Browse the library by subject or search by title. Every quiz shows its length and marking scheme up front.</p></div>"
+        '<div class="step"><div class="step-num">02</div><h3>Answer at your pace</h3>'
+        "<p>One question at a time with immediate confirmation of the previous answer. No timers, no pressure.</p></div>"
+        '<div class="step"><div class="step-num">03</div><h3>Review and improve</h3>'
+        "<p>See your score, accuracy by subject and difficulty, and the explanation behind every question you missed.</p></div>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
 
 
 def render_admin_login() -> None:
     if st.session_state.get("admin_authenticated"):
         navigate("admin_dashboard")
         st.rerun()
-    # If Clerk is configured and the logged-in user's email matches ADMIN_EMAIL, bypass the form
+    # A signed-in user whose email matches ADMIN_EMAIL skips the password form.
     if _clerk_auth_available() and _is_admin_email() and _get_auth_user():
         st.session_state.admin_authenticated = True
         st.session_state.role = "admin"
@@ -2618,76 +2611,78 @@ def render_admin_login() -> None:
         st.rerun()
     auth_user = _get_auth_user() if _clerk_auth_available() else None
     if auth_user and not _is_admin_email():
-        render_user_top_actions(show_history=False)
-        st.info("Admin access is restricted for this signed-in student account.")
-        if st.button("Back to dashboard", use_container_width=True):
+        page_header("Admin access required", "This account does not have permission to manage quizzes.")
+        if st.button("Back to home"):
             navigate("landing")
             st.rerun()
         return
 
-    st.title("Admin Login")
-    st.markdown('<p class="muted">Only an administrator can prepare, draft, or publish quizzes.</p>', unsafe_allow_html=True)
-    password = st.text_input("Password", type="password")
     expected_password = get_secret("ADMIN_PASSWORD", "")
-    if not expected_password:
-        st.error("Admin password is not configured. Set ADMIN_PASSWORD in Streamlit secrets.")
-        return
-    login_col, back_col = st.columns(2)
-    with login_col:
-        login_clicked = st.button("Login", use_container_width=True)
-    with back_col:
-        if st.button("Back to Dashboard", use_container_width=True):
-            navigate("landing")
-            st.rerun()
-    if login_clicked:
-        if password == expected_password:
-            st.session_state.admin_authenticated = True
-            st.session_state.role = "admin"
-            navigate("admin_dashboard")
-            st.rerun()
+    with st.container(key="admin-login"):
+        page_header("Admin sign in", "Manage quizzes, attempts and feedback.")
+        if not expected_password:
+            st.error("Admin access is not configured. Set ADMIN_PASSWORD in the app secrets.")
+            return
+        with st.form("admin_login_form", border=False):
+            password = st.text_input("Password", type="password")
+            login_clicked = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+        if login_clicked:
+            if password == expected_password:
+                st.session_state.admin_authenticated = True
+                st.session_state.role = "admin"
+                navigate("admin_dashboard")
+                st.rerun()
+            else:
+                st.error("Incorrect password.")
+
+
+def _review_item_html(item: dict, number: int) -> str:
+    is_correct = bool(item.get("is_correct"))
+    verdict = '<span class="tag tag-solid">Correct</span>' if is_correct else '<span class="tag tag-red">Incorrect</span>'
+    tags = "".join(
+        f'<span class="tag">{_html.escape(str(value))}</span>'
+        for value in (item.get("specialty"), item.get("difficulty"))
+        if value
+    )
+    rationale = str(item.get("rationale") or "").strip()
+    tip = str(item.get("memory_tip") or "").strip()
+    parts = [
+        '<div class="review-card">',
+        f'<div class="review-head"><span class="q-num">Question {number}</span><div class="tag-row">{tags}{verdict}</div></div>',
+        f'<p class="q-text">{_html.escape(str(item.get("question", ""))).replace(chr(10), "<br>")}</p>',
+        '<dl class="answer-grid">',
+        f'<dt>Your answer</dt><dd class="{"" if is_correct else "wrong"}">{_html.escape(str(item.get("selected", "—")))}</dd>',
+    ]
+    if not is_correct:
+        parts.append(f'<dt>Correct answer</dt><dd>{_html.escape(str(item.get("answer", "—")))}</dd>')
+    parts.append("</dl>")
+    if rationale:
+        parts.append(f'<p class="explanation">{_html.escape(rationale)}</p>')
+    if not is_correct and not is_default_tip(tip):
+        parts.append(f'<div class="tip"><strong>Remember:</strong> {_html.escape(tip)}</div>')
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def render_answer_review(responses: list) -> None:
+    numbered = list(enumerate(responses, start=1))
+    missed = [(n, item) for n, item in numbered if not item.get("is_correct")]
+    tab_missed, tab_all = st.tabs([f"Incorrect ({len(missed)})", f"All answers ({len(numbered)})"])
+    with tab_missed:
+        if missed:
+            st.markdown("".join(_review_item_html(item, n) for n, item in missed), unsafe_allow_html=True)
         else:
-            st.error("You really thought you can hack my system? Stop trying, kindly attempt the quiz and study 😄")
+            st.markdown('<p class="muted">No incorrect answers in this attempt.</p>', unsafe_allow_html=True)
+    with tab_all:
+        st.markdown("".join(_review_item_html(item, n) for n, item in numbered), unsafe_allow_html=True)
 
 
-def render_attempt_review(attempt: dict, include_all: bool = False) -> None:
+def render_attempt_review(attempt: dict) -> None:
     responses = attempt.get("responses") or []
-    missed = attempt.get("incorrect_items") or [item for item in responses if not item.get("is_correct")]
     if not responses:
-        st.caption("Detailed answer review is available for attempts completed after the latest update.")
+        st.caption("A detailed answer review is not available for this attempt.")
         return
-
-    review_items = responses if include_all else missed
-    if not review_items:
-        st.success("No missed questions in this attempt.")
-        return
-
-    heading = "Complete answer review" if include_all else "Missed-question review"
-    st.markdown(f"**{heading}**")
-    for number, item in enumerate(review_items, start=1):
-        verdict = "Correct" if item.get("is_correct") else "Incorrect"
-        badge_colour = "#22c55e" if item.get("is_correct") else "#dc143c"
-        question = _html.escape(str(item.get("question", ""))).replace("\n", " ")
-        selected = _html.escape(str(item.get("selected", "—")))
-        answer = _html.escape(str(item.get("answer", "—")))
-        rationale = _html.escape(str(item.get("rationale", ""))).replace("\n", " ")
-        memory_tip = _html.escape(str(item.get("memory_tip", "")))
-        specialty = _html.escape(str(item.get("specialty", "")))
-        difficulty = _html.escape(str(item.get("difficulty", "")))
-        st.markdown(
-            '<div class="result-card">'
-            '<div class="pill-row">'
-            f'<span class="pill">{specialty}</span>'
-            f'<span class="pill">{difficulty}</span>'
-            f'<span class="pill" style="color:{badge_colour}">{verdict}</span>'
-            '</div>'
-            f'<p><strong>Q{number}:</strong> {question}</p>'
-            f'<p><strong>Selected:</strong> {selected}</p>'
-            f'<p><strong>Correct answer:</strong> {answer}</p>'
-            f'<p><strong>Rationale:</strong> {rationale}</p>'
-            f'<div class="mnemonic"><strong>Memory tip:</strong> {memory_tip}</div>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
+    render_answer_review(responses)
 
 
 def render_admin_dashboard() -> None:
@@ -2695,15 +2690,10 @@ def render_admin_dashboard() -> None:
         navigate("admin_login")
         st.rerun()
 
-    col_t, col_o = st.columns([5, 1])
-    with col_t:
-        st.title("Admin Dashboard")
-    with col_o:
-        if st.button("Sign out", use_container_width=True):
-            _sign_out_and_return_home()
+    page_header("Admin", "Build, publish and review quizzes.", eyebrow="Workspace")
 
     if not _db_available():
-        st.info("⚠️ **Local storage mode** — Quizzes, attempts, and feedback are using JSON fallback files. Set DATABASE_URL in Render to store them permanently in PostgreSQL.")
+        st.info("**Local storage mode.** Quizzes, attempts and feedback are saved to JSON files on this server. Set `DATABASE_URL` to persist them in PostgreSQL.")
     elif os.path.exists(QUIZZES_FILE):
         with st.expander("One-time local quiz migration"):
             st.caption("A local quizzes.json file exists. If these quizzes are not already in the database, copy them into PostgreSQL once.")
@@ -2722,14 +2712,34 @@ def render_admin_dashboard() -> None:
 
     # ── TAB 1: BUILD QUIZ ───────────────────────────────────────────────
     with tab_build:
-        st.markdown('<p class="muted">Upload a question paper PDF and an answer key PDF to build a quiz instantly. Manual entry and JSON paste are also available as fallback options.</p>', unsafe_allow_html=True)
+        st.markdown('<p class="muted">Create a quiz from a question paper PDF and answer key, enter questions manually, or paste JSON.</p>', unsafe_allow_html=True)
+
+        # Values queued by the sample loader must be applied before the widgets are created.
+        for key, value in (st.session_state.pop("_bld_pending", None) or {}).items():
+            st.session_state[key] = value
+        st.session_state.setdefault("bld_scoring", DEFAULT_SCORING_PRESET)
 
         with st.container(border=True):
             st.subheader("Quiz details")
-            q_title  = st.text_input("Quiz title", placeholder="e.g. Surgery High-Yield MCQs 2026", key="bld_title")
+            q_title  = st.text_input("Quiz title", placeholder="e.g. World Capitals Speed Round", key="bld_title")
             q_desc   = st.text_input("Short description (optional)", key="bld_desc")
-            q_subjs  = st.multiselect("Subjects covered", NEET_SUBJECTS, key="bld_subjects")
-            q_status = st.radio("Status after saving", ["draft", "published"], horizontal=True, key="bld_status")
+            q_subjs  = st.multiselect(
+                "Subjects covered",
+                subject_options(st.session_state.get("bld_subjects")),
+                key="bld_subjects",
+                accept_new_options=True,
+                help="Pick from the list or type a new subject and press Enter.",
+            )
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                st.selectbox(
+                    "Marking scheme",
+                    list(SCORING_PRESETS),
+                    key="bld_scoring",
+                    help="Points awarded for a correct answer / deducted for a wrong one.",
+                )
+            with sc2:
+                q_status = st.radio("Status after saving", ["draft", "published"], horizontal=True, key="bld_status")
 
         draft = st.session_state.setdefault("draft_questions", [])
         st.caption(f"{len(draft)} question(s) in current draft.")
@@ -2741,7 +2751,7 @@ def render_admin_dashboard() -> None:
             # One-click demo loader
             SAMPLE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sample_quiz.json")
             if os.path.exists(SAMPLE_FILE):
-                st.markdown("**Demo available** — load the 30-question NEET PG sample (Pathology · Pharmacology · Microbiology) to test the full quiz flow instantly.")
+                st.markdown("Load the bundled mixed-subject sample quiz to try the full flow.")
                 if st.button("Load sample quiz into draft", use_container_width=True):
                     try:
                         with open(SAMPLE_FILE) as f:
@@ -2749,16 +2759,23 @@ def render_admin_dashboard() -> None:
                         qs = sample.get("questions", [])
                         for q in qs:
                             q.setdefault("rationale", "")
-                            q.setdefault("memory_tip", "Review this topic in your NEET PG notes.")
+                            q.setdefault("memory_tip", DEFAULT_MEMORY_TIP)
                             q.setdefault("red_flags", [])
                             q.setdefault("visual_type", "none")
                             q.setdefault("diagram_prompt", "")
                         draft.extend(qs)
+                        pending = {}
                         if not st.session_state.get("bld_title"):
-                            st.session_state["bld_title"] = sample.get("title", "NEET PG Sample Quiz")
+                            pending["bld_title"] = sample.get("title", "QuizRepo Sample Quiz")
+                        if not st.session_state.get("bld_desc") and sample.get("description"):
+                            pending["bld_desc"] = sample["description"]
                         if not st.session_state.get("bld_subjects"):
-                            st.session_state["bld_subjects"] = sample.get("subjects", [])
-                        st.success(f"Loaded {len(qs)} questions into draft. Fill in the quiz title and click Save quiz.")
+                            pending["bld_subjects"] = sample.get("subjects", [])
+                        sample_scoring = quiz_scoring(sample)
+                        for preset_name, preset_values in SCORING_PRESETS.items():
+                            if preset_values == sample_scoring:
+                                pending["bld_scoring"] = preset_name
+                        st.session_state["_bld_pending"] = pending
                         st.rerun()
                     except Exception as e:
                         st.error(f"Could not load sample: {e}")
@@ -2784,8 +2801,9 @@ def render_admin_dashboard() -> None:
                     )
                 pdf_subjs = st.multiselect(
                         "Subjects in this paper",
-                        NEET_SUBJECTS,
-                        default=["Medicine"],
+                        subject_options(),
+                        default=[DEFAULT_SUBJECT],
+                        accept_new_options=True,
                         key="pdf_subjs",
                         help="Select all subjects present. Questions are distributed across subjects in order — edit individual questions in the draft to reassign.",
                     )
@@ -2793,17 +2811,17 @@ def render_admin_dashboard() -> None:
                 with st.expander("Supported answer key formats"):
                     st.code("""# Format 1 – plain list
 1. A
-2. C - SLUDGE mnemonic for cholinergic toxicity
+2. C - "My Very Educated Mother" orders the planets
 3. B
 
-# Format 2 – rationale pipe memory tip
-1. A - Inferior STEMI pattern | MONA-BASH mnemonic
+# Format 2 – explanation pipe memory tip
+1. A - Mars looks red because of iron oxide | Rusty planet = Red planet
 
 # Format 3 – table (Q.No | Answer | Memory Tip)
-1 | A | MONA-BASH
-2 | C | SLUDGE""", language="text")
+1 | A | Rusty planet = Red planet
+2 | C | My Very Educated Mother""", language="text")
 
-                if st.button("Parse PDFs and add to draft", use_container_width=True):
+                if st.button("Parse PDFs and add to draft", type="primary", use_container_width=True):
                     if not paper_file:
                         st.error("Upload the question paper PDF.")
                     elif not key_file:
@@ -2846,42 +2864,49 @@ def render_admin_dashboard() -> None:
         # ─ MANUAL ENTRY ──────────────────────────────────────────────────────
         with in_manual:
             with st.form("q_form", clear_on_submit=True):
-                q_text = st.text_area("Question text (clinical vignette or stem)", height=120)
+                q_text = st.text_area("Question text", height=120)
+                st.caption("Options A and B are required. Leave C/D blank for true/false or two-choice questions.")
                 c1, c2 = st.columns(2)
                 with c1:
                     oa = st.text_input("Option A")
-                    oc = st.text_input("Option C")
+                    oc = st.text_input("Option C (optional)")
                 with c2:
                     ob = st.text_input("Option B")
-                    od = st.text_input("Option D")
+                    od = st.text_input("Option D (optional)")
                 r1, r2, r3 = st.columns(3)
                 with r1:
                     correct_label = st.selectbox("Correct option", ["A", "B", "C", "D"])
                 with r2:
                     diff = st.selectbox("Difficulty", ["Medium", "Hard", "Easy"])
                 with r3:
-                    subj = st.selectbox("Subject", NEET_SUBJECTS)
+                    subj = st.selectbox("Subject", subject_options(), accept_new_options=True)
                 mem = st.text_input("Memory tip / mnemonic (optional)")
-                rat = st.text_area("Rationale / explanation (optional)", height=68)
-                add_clicked = st.form_submit_button("Add question to draft")
+                rat = st.text_area("Explanation (optional)", height=68)
+                add_clicked = st.form_submit_button("Add question to draft", type="primary")
 
             if add_clicked:
-                opts = [oa, ob, oc, od]
                 label_map = {"A": oa, "B": ob, "C": oc, "D": od}
                 ans_text = label_map[correct_label]
-                if not q_text.strip() or not all(o.strip() for o in opts):
-                    st.error("Fill in the question stem and all four options.")
+                opts = [o for o in (oa, ob, oc, od) if o.strip()]
+                if not q_text.strip() or not oa.strip() or not ob.strip():
+                    st.error("Fill in the question and at least options A and B.")
+                elif oc.strip() == "" and od.strip():
+                    st.error("Fill option C before option D.")
+                elif not ans_text.strip():
+                    st.error(f"Option {correct_label} is marked correct but is empty.")
+                elif len({o.strip() for o in opts}) != len(opts):
+                    st.error("Options must be unique.")
                 else:
                     qid = f"manual-{len(draft)+1:03d}-{datetime.now().strftime('%H%M%S')}"
                     draft.append({
                         "id": qid,
-                        "specialty": subj,
+                        "specialty": (subj or DEFAULT_SUBJECT).strip(),
                         "difficulty": diff,
                         "question": q_text.strip(),
                         "options": [o.strip() for o in opts],
                         "answer": ans_text.strip(),
                         "rationale": rat.strip(),
-                        "memory_tip": mem.strip() or "Review this topic in your NEET PG notes.",
+                        "memory_tip": mem.strip() or DEFAULT_MEMORY_TIP,
                         "red_flags": [],
                         "visual_type": "none",
                         "diagram_prompt": "",
@@ -2890,22 +2915,28 @@ def render_admin_dashboard() -> None:
 
         # ─ PASTE JSON ────────────────────────────────────────────────────────
         with in_json:
-            st.markdown("Paste a **JSON array** `[...]` of question objects. Each object needs: `question`, `options` (4 items), `answer` (exact text or letter A-D).")
+            st.markdown("Paste a **JSON array** `[...]` of question objects. Each object needs: `question`, `options` (2–6 items), `answer` (exact text or letter A-F).")
             TEMPLATE = json.dumps([{
-                "question": "A 45-year-old man presents with...",
-                "options": ["Option A text", "Option B text", "Option C text", "Option D text"],
-                "answer": "Option A text",
-                "subject": "Medicine",
-                "difficulty": "Hard",
+                "question": "Which planet is known as the Red Planet?",
+                "options": ["Venus", "Mars", "Jupiter", "Mercury"],
+                "answer": "Mars",
+                "subject": "Science",
+                "difficulty": "Easy",
                 "memory_tip": "Optional mnemonic (shown only for wrong answers)",
                 "rationale": "Optional explanation shown in results"
+            }, {
+                "question": "The Pacific is the largest ocean on Earth.",
+                "options": ["True", "False"],
+                "answer": "A",
+                "subject": "Geography",
+                "difficulty": "Easy"
             }], indent=2)
             with st.expander("JSON format — click to see template"):
                 st.code(TEMPLATE, language="json")
-                st.caption("'answer' can be the letter \"A\"/\"B\"/\"C\"/\"D\" or the exact option text.  Use \"subject\" or \"specialty\" interchangeably.")
+                st.caption("'answer' can be the option letter (\"A\", \"B\", …) or the exact option text.  Use \"subject\" or \"specialty\" interchangeably.")
             raw_json = st.text_area("Paste JSON here", height=220, key="json_paste",
                                     placeholder='[{"question": "...", "options": [...], "answer": "..."}]')
-            if st.button("Import questions", use_container_width=True):
+            if st.button("Import questions", type="primary", use_container_width=True):
                 if not raw_json.strip():
                     st.error("Paste a JSON array first.")
                 else:
@@ -2921,17 +2952,22 @@ def render_admin_dashboard() -> None:
                                 try:
                                     if "subject" in raw and "specialty" not in raw:
                                         raw["specialty"] = raw.pop("subject")
-                                    raw.setdefault("specialty", "Medicine")
+                                    raw.setdefault("specialty", DEFAULT_SUBJECT)
                                     raw.setdefault("difficulty", "Medium")
                                     raw.setdefault("rationale", "")
-                                    raw.setdefault("memory_tip", "Review this topic in your NEET PG notes.")
+                                    raw.setdefault("memory_tip", DEFAULT_MEMORY_TIP)
                                     raw.setdefault("red_flags", [])
                                     raw.setdefault("visual_type", "none")
                                     raw.setdefault("diagram_prompt", "")
                                     ans = raw.get("answer", "")
-                                    if isinstance(ans, str) and ans.strip().upper() in ("A", "B", "C", "D"):
-                                        idx = ord(ans.strip().upper()) - ord("A")
-                                        raw["answer"] = raw["options"][idx]
+                                    opts_list = raw.get("options") if isinstance(raw.get("options"), list) else []
+                                    if (
+                                        isinstance(ans, str)
+                                        and ans not in opts_list
+                                        and len(ans.strip()) == 1
+                                        and 0 <= ord(ans.strip().upper()) - ord("A") < len(opts_list)
+                                    ):
+                                        raw["answer"] = opts_list[ord(ans.strip().upper()) - ord("A")]
                                     q = validate_question(raw, i)
                                     imported.append(q)
                                 except Exception as e:
@@ -2953,9 +2989,9 @@ def render_admin_dashboard() -> None:
             st.subheader(f"Draft — {len(draft)} question(s)")
             diag_edit_id = st.session_state.get("diag_edit_id")
             DIAG_TYPES = [
+                "code", "image", "chart", "flowchart", "lab_table",
                 "ecg", "xray", "ct", "mri", "ultrasound", "histology",
-                "lab_table", "flowchart", "pedigree", "clinical_image",
-                "public_health_chart",
+                "pedigree", "clinical_image", "public_health_chart",
             ]
             for i, q in enumerate(list(draft)):
                 has_diag = q.get("visual_type", "none") != "none"
@@ -2967,7 +3003,7 @@ def render_admin_dashboard() -> None:
                         st.write(f"{marker}{chr(65+j)}. {opt}")
                     if q.get("rationale"):
                         st.caption(f"Rationale: {q['rationale'][:130]}")
-                    if q.get("memory_tip") and q["memory_tip"] != "Review this topic in your NEET PG notes.":
+                    if not is_default_tip(q.get("memory_tip", "")):
                         st.caption(f"Memory tip: {q['memory_tip']}")
 
                     # Diagram status badge
@@ -3012,14 +3048,14 @@ def render_admin_dashboard() -> None:
                             type_opts,
                             index=cur_idx,
                             key=f"diag-type-{q['id']}",
-                            help="ECG strip · X-ray · CT · MRI · Ultrasound · Histology · Lab table · Flowchart · Pedigree · Clinical photo · Public-health chart",
+                            help="Code snippet · Image · Chart · Flowchart · Data table · plus science/medical visuals (ECG, X-ray, CT, MRI, ultrasound, histology, pedigree).",
                         )
                         chosen_prompt = st.text_area(
                             "Describe what the image/diagram shows",
                             value=q.get("diagram_prompt", ""),
                             height=90,
                             key=f"diag-prompt-{q['id']}",
-                            placeholder="e.g. ECG strip showing ST elevation in leads II, III, aVF with reciprocal changes in I and aVL",
+                            placeholder="e.g. for code: the snippet itself; otherwise describe what the image/chart shows",
                         )
                         col_save_d, col_cancel_d = st.columns(2)
                         with col_save_d:
@@ -3040,14 +3076,20 @@ def render_admin_dashboard() -> None:
 
             col_sv, col_cl = st.columns(2)
             with col_sv:
-                if st.button("Save quiz", use_container_width=True):
+                if st.button("Save quiz", type="primary", use_container_width=True):
                     title = st.session_state.get("bld_title", "").strip()
                     if not title:
                         st.error("Enter a quiz title before saving.")
                     else:
-                        subjs  = st.session_state.get("bld_subjects") or []
+                        subjs  = st.session_state.get("bld_subjects") or list(
+                            dict.fromkeys(q.get("specialty") for q in draft if q.get("specialty"))
+                        )
                         status = st.session_state.get("bld_status", "draft")
-                        desc   = st.session_state.get("bld_desc", "").strip() or f"{len(draft)}-question NEET PG quiz."
+                        desc   = st.session_state.get("bld_desc", "").strip() or f"{len(draft)}-question quiz."
+                        correct_pts, wrong_pts = SCORING_PRESETS.get(
+                            st.session_state.get("bld_scoring", DEFAULT_SCORING_PRESET),
+                            SCORING_PRESETS[DEFAULT_SCORING_PRESET],
+                        )
                         slug   = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
                         new_quiz = {
                             "id": f"{slug}-{datetime.now().strftime('%Y%m%d%H%M%S')}",
@@ -3057,6 +3099,7 @@ def render_admin_dashboard() -> None:
                             "source": "Admin upload",
                             "subjects": subjs,
                             "status": status,
+                            "scoring": {"correct": correct_pts, "wrong": wrong_pts},
                             "questions": list(draft),
                         }
                         st.session_state.quizzes.insert(0, new_quiz)
@@ -3077,23 +3120,24 @@ def render_admin_dashboard() -> None:
             quiz.setdefault("status", "published")
             quiz.setdefault("subjects", [])
             public_link = f"?view={PUBLIC_QUERY_TOKEN}&quiz_id={quiz['id']}"
-            status_class = "pill" if quiz["status"] == "published" else "pill danger-pill"
-            subjects_text = ", ".join(quiz.get("subjects", [])) or "Mixed subjects"
+            status_tag = (
+                '<span class="tag tag-red">Published</span>' if quiz["status"] == "published"
+                else '<span class="tag">Draft</span>'
+            )
+            subjects_text = ", ".join(quiz.get("subjects", [])) or "Mixed"
             st.markdown(
-                f"""
-                <div class="quiz-card">
-                    <h3>{quiz['title']}</h3>
-                    <p class="muted">{quiz['description']}</p>
-                    <div class="pill-row">
-                        <span class="{status_class}">{quiz['status'].title()}</span>
-                        <span class="pill">{len(quiz['questions'])} questions</span>
-                        <span class="pill">{subjects_text}</span>
-                        <span class="pill">{quiz.get('source', 'Admin upload')}</span>
-                        <span class="pill">{quiz['created_at']}</span>
-                    </div>
-                    <p class="muted">Share path: <code>{public_link}</code></p>
-                </div>
-                """,
+                '<div class="panel library-card">'
+                f'<div class="review-head" style="margin:0"><h3>{_html.escape(quiz["title"])}</h3>{status_tag}</div>'
+                f'<p class="muted">{_html.escape(quiz.get("description", ""))}</p>'
+                '<div class="meta-row">'
+                f'<span>{len(quiz["questions"])} questions</span>'
+                f'<span>{_html.escape(subjects_text)}</span>'
+                f'<span>{scoring_label(quiz)}</span>'
+                f'<span>{_html.escape(quiz.get("source", "Admin upload"))}</span>'
+                f'<span>{_html.escape(str(quiz.get("created_at", "")))}</span>'
+                "</div>"
+                f'<p class="muted" style="font-size:0.85rem">Share link: <code>{_html.escape(public_link)}</code></p>'
+                "</div>",
                 unsafe_allow_html=True,
             )
             col_s, col_p, col_d = st.columns([1, 3, 1])
@@ -3135,7 +3179,7 @@ def render_admin_dashboard() -> None:
             avg_accuracy = sum(float(att.get("accuracy", 0)) for att in all_attempts) / len(all_attempts)
             c_total, c_students, c_avg = st.columns(3)
             c_total.metric("Total attempts", len(all_attempts))
-            c_students.metric("Students", len(unique_students))
+            c_students.metric("Participants", len(unique_students))
             c_avg.metric("Average accuracy", f"{avg_accuracy:.1f}%")
             st.divider()
 
@@ -3146,11 +3190,11 @@ def render_admin_dashboard() -> None:
                 title = quiz_map.get(qid, atts[0].get("quiz_title", qid))
                 quiz_avg = sum(float(att.get("accuracy", 0)) for att in atts) / len(atts)
                 students = {att.get("email", "").lower() for att in atts if att.get("email")}
-                with st.expander(f"{title} — {len(atts)} attempt(s) · {len(students)} student(s) · avg {quiz_avg:.1f}%"):
+                with st.expander(f"{title} — {len(atts)} attempt(s) · {len(students)} participant(s) · avg {quiz_avg:.1f}%"):
                     for att in sorted(atts, key=lambda x: x.get("completed_at", ""), reverse=True):
                         completed_at = att.get("completed_at", "")[:19]
                         label = (
-                            f"{att.get('candidate', 'Student')} · {att.get('email', '—')} · "
+                            f"{att.get('candidate', 'Participant')} · {att.get('email', '—')} · "
                             f"{att.get('accuracy', 0)}% · {completed_at}"
                         )
                         with st.container(border=True):
@@ -3161,7 +3205,7 @@ def render_admin_dashboard() -> None:
                             c3.metric("Correct", f"{att.get('correct', 0)}/{att.get('total', 0)}")
                             c4.metric("Incorrect", att.get("incorrect", 0))
                             st.caption(f"Completed: {completed_at or '—'}")
-                            render_attempt_review(att, include_all=False)
+                            render_attempt_review(att)
 
     # ── TAB 4: FEEDBACK ───────────────────────────────────────────────────
     with tab_feedback:
@@ -3173,162 +3217,221 @@ def render_admin_dashboard() -> None:
                 created_at = str(row.get("created_at", ""))[:19]
                 label = f"{row.get('quiz_title', 'Quiz')}  —  {row.get('rating', '—')}/5  —  {created_at}"
                 with st.expander(label):
-                    st.write(f"**Student:** {row.get('candidate', '—')} · {row.get('email', '—')}")
+                    st.write(f"**Participant:** {row.get('candidate', '—')} · {row.get('email', '—')}")
                     st.write(f"**Rating:** {row.get('rating', '—')}/5")
                     comments = row.get("comments") or "—"
                     next_quiz = row.get("next_quiz") or "—"
-                    st.write(f"**How was the test:** {comments}")
-                    st.write(f"**Wanted for next quiz:** {next_quiz}")
+                    st.write(f"**Comments:** {comments}")
+                    st.write(f"**Requested next:** {next_quiz}")
 
 
 def render_public_dashboard() -> None:
     auth_user = _get_auth_user() if _clerk_auth_available() else None
     published_quizzes = [quiz for quiz in st.session_state.quizzes if quiz.get("status", "published") == "published"]
-    render_user_top_actions()
-    st.markdown(
-        f"""
-        <div class="portal-hero">
-            <div>
-                <div class="section-kicker" style="margin:0">Practice library</div>
-                <h1>Candidate Quiz Portal</h1>
-                <p>{len(published_quizzes)} published quiz{'zes' if len(published_quizzes) != 1 else ''} available · progress saved to your profile</p>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if auth_user:
-        c1, c2 = st.columns([4, 1])
-        c1.markdown(f'<p class="muted">Welcome back, <strong>{_html.escape(auth_user["name"])}</strong>! Choose a quiz below.</p>', unsafe_allow_html=True)
-        with c2:
-            if st.button("My History", use_container_width=True):
-                navigate("user_history")
-                st.rerun()
-    else:
-        st.markdown('<p class="muted">Choose a quiz below. Sign in is required before the first vignette.</p>', unsafe_allow_html=True)
-    selected_id = st.session_state.active_quiz_id
+    total_questions = sum(len(q.get("questions", [])) for q in published_quizzes)
+    quiz_word = "quiz" if len(published_quizzes) == 1 else "quizzes"
+    subtitle = f"{len(published_quizzes)} {quiz_word} · {total_questions} questions"
+    if not auth_user and _clerk_auth_available():
+        subtitle += " · sign in when you start a quiz to save your results"
+    page_header("Browse quizzes", subtitle, eyebrow="Library")
 
     if not published_quizzes:
-        st.info("No quizzes are published yet. Please check back after the admin publishes a quiz.")
-        if st.button("Back"):
-            navigate("landing")
-            st.rerun()
-        return
-
-    for quiz in published_quizzes:
-        subjects_text = ", ".join(quiz.get("subjects", [])) or "Mixed subjects"
         st.markdown(
-            f"""
-            <div class="quiz-card">
-                <h3>{quiz['title']}</h3>
-                <p class="muted">{quiz['description']}</p>
-                <div class="pill-row">
-                    <span class="pill">Published</span>
-                    <span class="pill">{len(quiz['questions'])} questions</span>
-                    <span class="pill">{subjects_text}</span>
-                    <span class="pill">+4 / -1</span>
-                </div>
-            </div>
-            """,
+            '<div class="empty-state"><h3>No quizzes published yet</h3>'
+            "<p>Check back soon — new quizzes appear here as soon as they are published.</p></div>",
             unsafe_allow_html=True,
         )
-        label = "Attempt selected quiz" if selected_id == quiz["id"] else "Attempt quiz"
-        if st.button(label, key=f"attempt-{quiz['id']}"):
-            start_registration(quiz["id"])
-            st.rerun()
+        return
+
+    all_subjects: list[str] = []
+    for quiz in published_quizzes:
+        for subject in quiz.get("subjects", []) or []:
+            if subject not in all_subjects:
+                all_subjects.append(subject)
+    search = st.text_input("Search quizzes", placeholder="Search by title or description", label_visibility="collapsed")
+    subject_filter = st.pills(
+        "Subject",
+        ["All"] + sorted(all_subjects),
+        default="All",
+        label_visibility="collapsed",
+        key="portal_subject_filter",
+    ) if all_subjects else "All"
+
+    visible = []
+    for quiz in published_quizzes:
+        haystack = f"{quiz.get('title', '')} {quiz.get('description', '')}".lower()
+        if search and search.strip().lower() not in haystack:
+            continue
+        if subject_filter and subject_filter != "All" and subject_filter not in (quiz.get("subjects") or []):
+            continue
+        visible.append(quiz)
+
+    if not visible:
+        st.markdown(
+            '<div class="empty-state" style="margin-top:1rem"><h3>No matching quizzes</h3>'
+            "<p>Try a different search term or subject.</p></div>",
+            unsafe_allow_html=True,
+        )
+        return
+
+    st.markdown('<div style="height:0.5rem"></div>', unsafe_allow_html=True)
+    order = ["Easy", "Medium", "Hard"]
+    per_row = 3
+    for start in range(0, len(visible), per_row):
+        cols = st.columns(per_row, gap="medium")
+        for col, quiz in zip(cols, visible[start:start + per_row]):
+            subjects = quiz.get("subjects", []) or []
+            eyebrow = " · ".join(subjects[:2]) + (f" +{len(subjects) - 2}" if len(subjects) > 2 else "") if subjects else "Mixed"
+            questions = quiz.get("questions", [])
+            diffs = sorted(
+                {str(q.get("difficulty", "Medium")) for q in questions},
+                key=lambda d: (order.index(d) if d in order else len(order), d),
+            )
+            diff_tags = "".join(f'<span class="tag">{_html.escape(d)}</span>' for d in diffs)
+            with col:
+                with st.container(key=f"quizcard-{quiz['id']}"):
+                    st.markdown(
+                        f'<div class="eyebrow">{_html.escape(eyebrow)}</div>'
+                        f'<div class="qc-title">{_html.escape(quiz["title"])}</div>'
+                        f'<p class="qc-desc">{_html.escape(quiz.get("description", ""))}</p>'
+                        '<div class="qc-foot">'
+                        f'<div class="meta-row"><span>{len(questions)} questions</span>'
+                        f"<span>~{estimated_minutes(len(questions))} min</span>"
+                        f"<span>{scoring_label(quiz)}</span></div>"
+                        f'<div class="tag-row">{diff_tags}</div>'
+                        "</div>",
+                        unsafe_allow_html=True,
+                    )
+                    if st.button("Start quiz", key=f"attempt-{quiz['id']}", type="primary", use_container_width=True):
+                        start_registration(quiz["id"])
+                        st.rerun()
+
+
+def _quiz_summary_panel(quiz: dict) -> None:
+    questions = quiz.get("questions", [])
+    correct_pts, wrong_pts = quiz_scoring(quiz)
+    wrong_text = f"{wrong_pts} points" if wrong_pts else "no penalty"
+    subjects = ", ".join(quiz.get("subjects", []) or []) or "Mixed"
+    st.markdown(
+        '<div class="panel">'
+        "<h3>About this quiz</h3>"
+        '<dl class="answer-grid" style="margin-bottom:1.1rem">'
+        f"<dt>Questions</dt><dd>{len(questions)}</dd>"
+        f"<dt>Estimated time</dt><dd>~{estimated_minutes(len(questions))} minutes</dd>"
+        f"<dt>Marking</dt><dd>+{correct_pts} correct · {_html.escape(wrong_text)} for a wrong answer</dd>"
+        f"<dt>Subjects</dt><dd>{_html.escape(subjects)}</dd>"
+        "</dl>"
+        '<ul class="muted" style="margin:0;padding-left:1.1rem;font-size:0.92rem">'
+        "<li>Questions are shown one at a time and answers are final once submitted.</li>"
+        "<li>There is no time limit.</li>"
+        "<li>Your score and a full answer review are shown at the end.</li>"
+        "</ul></div>",
+        unsafe_allow_html=True,
+    )
+
+
+def _begin_attempt(name: str, email: str) -> None:
+    st.session_state.user_details = {
+        "name": name,
+        "email": email,
+        "started_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    navigate("quiz_active")
+    st.rerun()
 
 
 def render_registration() -> None:
     quiz = get_active_quiz()
     if not quiz:
-        st.error("Quiz not found.")
+        st.error("This quiz is no longer available.")
         navigate("public_dashboard")
         return
 
-    # ─ Clerk path: skip the manual form entirely ─────────────────────────────────
     if _clerk_auth_available():
         auth_user = _get_auth_user()
-        if not auth_user:
-            st.title("Sign in to attempt this quiz")
-            st.markdown(
-                f'<div class="card"><h3>{_html.escape(quiz["title"])}</h3>'
-                '<p class="muted">Create a free account or sign in to track your scores and attempt history.</p></div>',
-                unsafe_allow_html=True,
-            )
-            if st.button("Sign in / Create account", use_container_width=True):
-                auth_url = _clerk_build_auth_url()
-                if auth_url:
-                    st.markdown(
-                        f'<a href="{auth_url}" class="cta-signin-link">Sign In</a>',
-                        unsafe_allow_html=True,
-                    )
-            if st.button("Back", use_container_width=True):
+        if auth_user:
+            _begin_attempt(auth_user["name"], auth_user["email"])
+            return
+        page_header(quiz["title"], "Sign in to start this quiz and keep a record of your results.", eyebrow="Sign in required")
+        info_col, action_col = st.columns([1.3, 1], gap="large")
+        with info_col:
+            _quiz_summary_panel(quiz)
+        with action_col:
+            auth_url = _clerk_build_auth_url()
+            if auth_url:
+                st.markdown(f'<a class="btn-primary" href="{_html.escape(auth_url)}">Sign in to continue</a>', unsafe_allow_html=True)
+            if st.button("Back to quizzes", use_container_width=True):
                 navigate("public_dashboard")
                 st.rerun()
-            return
-        # Use Clerk identity — jump straight into the quiz
-        st.session_state.user_details = {
-            "name":       auth_user["name"],
-            "email":      auth_user["email"],
-            "started_at": datetime.now().isoformat(timespec="seconds"),
-        }
-        navigate("quiz_active")
-        st.rerun()
         return
 
-    # ─ Manual registration form (Clerk not configured) ───────────────────────
-    st.title("Candidate Registration")
-    st.markdown(f'<div class="card"><h3>{_html.escape(quiz["title"])}</h3><p class="muted">Submit details to unlock the first clinical vignette.</p></div>', unsafe_allow_html=True)
-    name    = st.text_input("Full name")
-    email   = st.text_input("Email")
-    consent = st.checkbox("I confirm this is a self-assessment practice test and not medical advice.")
-
-    if st.button("Start quiz", use_container_width=True):
-        if not name.strip() or not email.strip() or "@" not in email:
-            st.error("Enter a valid name and email before starting.")
-            return
-        if not consent:
-            st.error("Confirm the practice-test disclaimer before starting.")
-            return
-        st.session_state.user_details = {
-            "name":       name.strip(),
-            "email":      email.strip(),
-            "started_at": datetime.now().isoformat(timespec="seconds"),
-        }
-        navigate("quiz_active")
-        st.rerun()
+    page_header(quiz["title"], quiz.get("description", ""), eyebrow="Before you start")
+    info_col, form_col = st.columns([1.3, 1], gap="large")
+    with info_col:
+        _quiz_summary_panel(quiz)
+    with form_col:
+        with st.form("registration_form"):
+            name = st.text_input("Full name")
+            email = st.text_input("Email")
+            consent = st.checkbox("I understand my answers and score will be saved.")
+            submitted = st.form_submit_button("Start quiz", type="primary", use_container_width=True)
+        if submitted:
+            if not name.strip() or not email.strip() or "@" not in email:
+                st.error("Enter your name and a valid email address.")
+            elif not consent:
+                st.error("Please confirm the note above to continue.")
+            else:
+                _begin_attempt(name.strip(), email.strip())
+        if st.button("Back to quizzes", use_container_width=True):
+            navigate("public_dashboard")
+            st.rerun()
 
 
 def submit_answer(question: dict[str, Any], selected: str) -> None:
+    quiz = get_active_quiz()
+    correct_pts, wrong_pts = quiz_scoring(quiz)
     is_correct = selected == question["answer"]
-    st.session_state.score += 4 if is_correct else -1
+    delta = correct_pts if is_correct else wrong_pts
+    st.session_state.score += delta
     response = {
         "question_id": question["id"],
         "question": question["question"],
         "selected": selected,
         "answer": question["answer"],
         "is_correct": is_correct,
-        "rationale": question["rationale"],
-        "memory_tip": question["memory_tip"],
+        "rationale": question.get("rationale", ""),
+        "memory_tip": question.get("memory_tip", DEFAULT_MEMORY_TIP),
         "red_flags": question.get("red_flags", []),
-        "difficulty": question["difficulty"],
-        "specialty": question["specialty"],
+        "difficulty": question.get("difficulty", "Medium"),
+        "specialty": question.get("specialty", DEFAULT_SUBJECT),
     }
     st.session_state.responses.append(response)
     if not is_correct:
         st.session_state.incorrect.append(response)
 
     st.session_state.current_question_index += 1
-    quiz = get_active_quiz()
+    st.session_state["last_answer"] = {
+        "for_index": st.session_state.current_question_index,
+        "correct": is_correct,
+        "delta": delta,
+        "answer": question["answer"],
+    }
     if quiz and st.session_state.current_question_index >= len(quiz["questions"]):
+        st.session_state["finished_at"] = datetime.now().isoformat(timespec="seconds")
         navigate("results")
 
 
+def _points_text(delta: int) -> str:
+    if delta == 0:
+        return "no points"
+    unit = "point" if abs(delta) == 1 else "points"
+    return f"+{delta} {unit}" if delta > 0 else f"−{abs(delta)} {unit}"
+
+
 def render_quiz() -> None:
-    render_user_top_actions(show_history=False)
     quiz = get_active_quiz()
     if not quiz:
-        st.error("Quiz not found.")
+        st.error("This quiz is no longer available.")
         navigate("public_dashboard")
         return
     if not st.session_state.user_details:
@@ -3337,93 +3440,111 @@ def render_quiz() -> None:
 
     total = len(quiz["questions"])
     index = st.session_state.current_question_index
+    if index >= total:
+        navigate("results")
+        st.rerun()
     question = quiz["questions"][index]
-    progress = (index + 1) / total
 
     st.markdown(
-        f"""
-        <div class="quiz-topline">
-            <span>Candidate: <strong>{_html.escape(st.session_state.user_details['name'])}</strong></span>
-            <span style="color:var(--muted)">Question {index + 1} of {total}</span>
-        </div>
-        """,
+        '<div class="player-head">'
+        f'<h2>{_html.escape(quiz["title"])}</h2>'
+        f'<span class="counter">Question <strong>{index + 1}</strong> of {total} · Score <strong>{st.session_state.score}</strong></span>'
+        "</div>"
+        f'<div class="progress"><span style="width:{index / total * 100:.1f}%"></span></div>',
         unsafe_allow_html=True,
     )
-    _, exit_col = st.columns([5, 1])
+
+    last = st.session_state.get("last_answer")
+    if last and last.get("for_index") == index:
+        if last["correct"]:
+            note = f'<div class="answer-note"><strong>Correct</strong><span>Previous answer · {_points_text(last["delta"])}</span></div>'
+        else:
+            note = (
+                '<div class="answer-note incorrect"><strong>Incorrect</strong>'
+                f'<span>The answer was {_html.escape(str(last["answer"]))} · {_points_text(last["delta"])}</span></div>'
+            )
+        st.markdown(note, unsafe_allow_html=True)
+
+    st.markdown(
+        '<div class="question-card">'
+        f'<div class="q-meta">{_html.escape(question.get("specialty", DEFAULT_SUBJECT))} · {_html.escape(question.get("difficulty", "Medium"))}</div>'
+        f'<p class="q-text">{_html.escape(question["question"])}</p>'
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    if question.get("diagram_image"):
+        st.markdown(
+            '<div class="diag-frame">'
+            '<div class="diag-title-bar"><span class="diag-badge">Figure</span></div>'
+            f'<img src="{question["diagram_image"]}" style="max-width:100%;display:block" alt="Question figure"/>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+    elif question.get("visual_type", "none") != "none" and question.get("diagram_prompt"):
+        render_diagram(question["visual_type"], question["diagram_prompt"])
+
+    letters = "ABCDEF"
+    options = question["options"]
+    selected = st.radio(
+        "Your answer",
+        options,
+        index=None,
+        key=f"answer-{quiz['id']}-{index}",
+        label_visibility="collapsed",
+        format_func=lambda opt: f"{letters[options.index(opt)]}.  {opt}" if options.index(opt) < len(letters) else opt,
+    )
+    st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
+    exit_col, _, submit_col = st.columns([1, 2, 1])
     with exit_col:
         if st.button("Exit quiz", use_container_width=True):
             reset_attempt()
             st.session_state.user_details = {}
             navigate("public_dashboard")
             st.rerun()
-    st.progress(progress, text=f"Question {index + 1} of {total}")
-    st.markdown(
-        f"""
-        <div class="vignette-card">
-            <div class="pill-row">
-                <span class="pill">{_html.escape(question['specialty'])}</span>
-                <span class="pill">{_html.escape(question['difficulty'])}</span>
-                <span class="pill">+4 / -1</span>
-            </div>
-            <h3>Clinical Vignette</h3>
-            <p>{_html.escape(question['question'])}</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    # Show real image extracted from PDF (takes priority over SVG fallback)
-    if question.get("diagram_image"):
-        st.markdown(
-            '<div class="diag-frame">'
-            '<div class="diag-title-bar">'
-            '<span class="diag-badge diag-badge-dflt">CLINICAL DIAGRAM</span>'
-            '</div>'
-            f'<img src="{question["diagram_image"]}" '
-            'style="max-width:100%;display:block;border-radius:0 0 8px 8px;"/>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-    elif question.get("visual_type", "none") != "none" and question.get("diagram_prompt"):
-        render_diagram(question["visual_type"], question["diagram_prompt"])
-    selected = st.radio("Choose the single best answer", question["options"], index=None)
-    if st.button("Submit answer", use_container_width=True):
-        if selected is None:
-            st.error("Select an answer before submitting.")
-            return
-        submit_answer(question, selected)
-        st.rerun()
+    with submit_col:
+        label = "Finish quiz" if index == total - 1 else "Submit answer"
+        if st.button(label, type="primary", use_container_width=True, disabled=selected is None):
+            submit_answer(question, selected)
+            st.rerun()
+
+
+def _elapsed_seconds() -> Optional[float]:
+    details = st.session_state.get("user_details") or {}
+    try:
+        started = datetime.fromisoformat(details["started_at"])
+        finished = datetime.fromisoformat(st.session_state.get("finished_at") or datetime.now().isoformat())
+    except (KeyError, TypeError, ValueError):
+        return None
+    return max(0.0, (finished - started).total_seconds())
 
 
 def render_results() -> None:
-    render_user_top_actions()
     quiz = get_active_quiz()
     if not quiz:
-        st.error("Quiz not found.")
+        st.error("This quiz is no longer available.")
         navigate("public_dashboard")
         return
 
+    responses = st.session_state.responses
+    correct_pts, wrong_pts = quiz_scoring(quiz)
     total = len(quiz["questions"])
-    correct = sum(1 for response in st.session_state.responses if response["is_correct"])
-    attempted = len(st.session_state.responses)
+    correct = sum(1 for response in responses if response["is_correct"])
+    attempted = len(responses)
     accuracy = (correct / attempted * 100) if attempted else 0
-    max_score = total * 4
-    possible_min = total * -1
+    max_score = total * correct_pts
+    possible_min = total * wrong_pts
     percentage_of_max = (st.session_state.score / max_score * 100) if max_score else 0
     subject_summary: dict[str, dict[str, int]] = {}
     difficulty_summary: dict[str, dict[str, int]] = {}
-    for response in st.session_state.responses:
+    for response in responses:
         for bucket, key in ((subject_summary, response["specialty"]), (difficulty_summary, response["difficulty"])):
             bucket.setdefault(key, {"correct": 0, "total": 0})
             bucket[key]["total"] += 1
             if response["is_correct"]:
                 bucket[key]["correct"] += 1
 
-    st.title("Results Dashboard")
-    st.markdown(f'<p class="muted">{quiz["title"]} | {st.session_state.user_details.get("name", "Candidate")}</p>', unsafe_allow_html=True)
-
-    # Persist attempt once per session so admin can review it
+    # Persist the attempt once so it appears in history and the admin dashboard.
     if not st.session_state.get("result_saved"):
-        # Compute subject-level accuracy for the personalized dashboard
         subj_acc = {
             subj: round(data["correct"] / data["total"] * 100)
             for subj, data in subject_summary.items()
@@ -3440,168 +3561,145 @@ def render_results() -> None:
             "incorrect":      len(st.session_state.incorrect),
             "total":          total,
             "subject_accuracy": subj_acc,
-            "responses":      st.session_state.responses,
+            "responses":      responses,
             "incorrect_items": st.session_state.incorrect,
             "completed_at":   datetime.now().isoformat(timespec="seconds"),
         }
         st.session_state["attempt_id"] = save_attempt(attempt)
         st.session_state["result_saved"] = True
 
-    score_col, accuracy_col, correct_col, missed_col = st.columns(4)
-    score_col.metric("Score", f"{st.session_state.score}/{max_score}", help=f"Minimum possible score: {possible_min}")
-    accuracy_col.metric("Accuracy", f"{accuracy:.1f}%")
-    correct_col.metric("Correct", correct)
-    missed_col.metric("Incorrect", len(st.session_state.incorrect))
-
-    st.subheader("Performance Breakdown")
-    subject_col, difficulty_col = st.columns(2)
-    with subject_col:
-        st.markdown('<div class="card"><h3>By subject</h3>', unsafe_allow_html=True)
-        for subject, data in sorted(subject_summary.items()):
-            percent = data["correct"] / data["total"] * 100
-            st.write(f"{subject}: {data['correct']}/{data['total']} correct ({percent:.0f}%)")
-        st.markdown("</div>", unsafe_allow_html=True)
-    with difficulty_col:
-        st.markdown('<div class="card"><h3>By difficulty</h3>', unsafe_allow_html=True)
-        for difficulty, data in sorted(difficulty_summary.items()):
-            percent = data["correct"] / data["total"] * 100
-            st.write(f"{difficulty}: {data['correct']}/{data['total']} correct ({percent:.0f}%)")
-        st.write(f"Percent of maximum marks: {percentage_of_max:.1f}%")
-        st.markdown("</div>", unsafe_allow_html=True)
-
-    with st.expander("Complete answer review"):
-        for number, item in enumerate(st.session_state.responses, start=1):
-            verdict = "Correct" if item["is_correct"] else "Incorrect"
-            st.write(f"Q{number}. {verdict} | {item['specialty']} | {item['difficulty']}")
-            st.write(f"Your answer: {item['selected']}")
-            st.write(f"Correct answer: {item['answer']}")
-            st.write(item["rationale"])
-
+    elapsed = _elapsed_seconds()
+    summary = f"You answered {correct} of {total} questions correctly"
+    summary += f" in {format_duration(elapsed)}." if elapsed is not None else "."
     st.markdown(
-        '<div class="feedback-panel"><div class="section-kicker" style="margin:0 0 0.25rem">Feedback</div>'
-        '<h2 class="section-title">Test Feedback</h2>'
-        '<p class="muted" style="margin:0">Help shape the next quiz set with a quick note after reviewing your results.</p></div>',
+        '<div class="result-hero">'
+        f'<div class="score-ring" style="--p:{accuracy:.1f}"><div><strong>{accuracy:.0f}%</strong><span>Accuracy</span></div></div>'
+        "<div>"
+        f'<div class="eyebrow">{_html.escape(quiz["title"])}</div>'
+        f"<h1>{performance_headline(accuracy)}</h1>"
+        f"<p>{_html.escape(summary)}</p>"
+        "</div></div>",
         unsafe_allow_html=True,
     )
-    if st.session_state.get("feedback_submitted"):
-        st.success("Thanks for the feedback. It has been saved.")
-    else:
-        with st.form("quiz_feedback_form"):
-            rating = st.slider("Overall test experience", 1, 5, 4)
-            comments = st.text_area("How was this test?", height=90)
-            next_quiz = st.text_area("What would you want in the next quiz?", height=90)
-            submitted = st.form_submit_button("Submit feedback", use_container_width=True)
-        if submitted:
-            saved = save_feedback({
-                "attempt_id": st.session_state.get("attempt_id"),
-                "quiz_id": st.session_state.active_quiz_id,
-                "quiz_title": quiz["title"],
-                "candidate": st.session_state.user_details.get("name", ""),
-                "email": st.session_state.user_details.get("email", ""),
-                "rating": rating,
-                "comments": comments.strip(),
-                "next_quiz": next_quiz.strip(),
-                "created_at": datetime.now().isoformat(timespec="seconds"),
-            })
-            if saved:
-                st.session_state["feedback_submitted"] = True
-                st.rerun()
-            else:
-                st.error("Could not save feedback. Please try again.")
 
-    st.subheader("Error Analysis")
-    if not st.session_state.incorrect:
-        st.success("No incorrect answers. Memory tips are intentionally reserved for missed items.")
-    for item in st.session_state.incorrect:
-        flags = "".join(f'<span class="pill">{_html.escape(str(flag))}</span>' for flag in item.get("red_flags", []))
-        q_text   = _html.escape(item["question"]).replace("\n", " ")
-        selected = _html.escape(item["selected"])
-        correct  = _html.escape(item["answer"])
-        rationale = _html.escape(item["rationale"]).replace("\n", " ")
-        mem_tip  = _html.escape(item["memory_tip"])
-        st.markdown(
-            '<div class="result-card">'
-            '<div class="pill-row">'
-            f'<span class="pill">{_html.escape(item["specialty"])}</span>'
-            f'<span class="pill">{_html.escape(item["difficulty"])}</span>'
-            f'{flags}'
-            '</div>'
-            f'<p><strong>Question:</strong> {q_text}</p>'
-            f'<p><strong>Your answer:</strong> {selected}</p>'
-            f'<p><strong>Correct answer:</strong> {correct}</p>'
-            f'<p><strong>Rationale:</strong> {rationale}</p>'
-            f'<div class="mnemonic"><strong>Memory tip:</strong> {mem_tip}</div>'
-            '</div>',
-            unsafe_allow_html=True,
-        )
-
-    col_retry, col_home = st.columns(2)
-    with col_retry:
-        if st.button("Retry this quiz", use_container_width=True):
+    retry_col, browse_col, _ = st.columns([1, 1, 3])
+    with retry_col:
+        if st.button("Retake quiz", use_container_width=True):
+            details = dict(st.session_state.user_details)
             reset_attempt()
-            navigate("registration")
-            st.rerun()
-    with col_home:
-        if st.button("Back to public dashboard", use_container_width=True):
+            _begin_attempt(details.get("name", ""), details.get("email", ""))
+    with browse_col:
+        if st.button("Browse quizzes", type="primary", use_container_width=True):
             reset_attempt()
             st.session_state.user_details = {}
             navigate("public_dashboard")
             st.rerun()
 
+    st.markdown('<div style="height:0.75rem"></div>', unsafe_allow_html=True)
+    score_col, correct_col, missed_col, time_col = st.columns(4)
+    score_col.metric("Score", f"{st.session_state.score} / {max_score}", help=f"Marking {scoring_label(quiz)}. Lowest possible score: {possible_min}.")
+    correct_col.metric("Correct", correct)
+    missed_col.metric("Incorrect", len(st.session_state.incorrect))
+    time_col.metric("Time taken", format_duration(elapsed) if elapsed is not None else "—")
+
+    def _summary_rows(summary: dict[str, dict[str, int]]) -> str:
+        level_order = {"Easy": 0, "Medium": 1, "Hard": 2}
+        rows = []
+        for key, data in sorted(summary.items(), key=lambda kv: (level_order.get(kv[0], 3), kv[0])):
+            rows.append((key, round(data["correct"] / data["total"] * 100), f'{data["correct"]}/{data["total"]}'))
+        return _bar_rows(rows)
+
+    st.markdown('<h2 class="section-title">Breakdown</h2>', unsafe_allow_html=True)
+    subject_col, difficulty_col = st.columns(2)
+    subject_col.markdown(f'<div class="panel"><h3>By subject</h3>{_summary_rows(subject_summary)}</div>', unsafe_allow_html=True)
+    difficulty_col.markdown(
+        f'<div class="panel"><h3>By difficulty</h3>{_summary_rows(difficulty_summary)}'
+        f'<p class="muted" style="margin:0.9rem 0 0;font-size:0.88rem">{percentage_of_max:.1f}% of maximum marks</p></div>',
+        unsafe_allow_html=True,
+    )
+
+    st.markdown('<h2 class="section-title">Answer review</h2>', unsafe_allow_html=True)
+    render_answer_review(responses)
+
+    st.markdown('<h2 class="section-title">Feedback</h2>', unsafe_allow_html=True)
+    if st.session_state.get("feedback_submitted"):
+        st.success("Thanks — your feedback has been recorded.")
+        return
+    ratings = ["Poor", "Fair", "Good", "Very good", "Excellent"]
+    with st.form("quiz_feedback_form"):
+        rating_label = st.select_slider("How would you rate this quiz?", ratings, value="Very good")
+        comments = st.text_area("Comments", height=90, placeholder="What worked well, and what didn't?")
+        next_quiz = st.text_area("What would you like to see next?", height=90, placeholder="Topics, formats or difficulty")
+        submitted = st.form_submit_button("Send feedback", type="primary")
+    if submitted:
+        saved = save_feedback({
+            "attempt_id": st.session_state.get("attempt_id"),
+            "quiz_id": st.session_state.active_quiz_id,
+            "quiz_title": quiz["title"],
+            "candidate": st.session_state.user_details.get("name", ""),
+            "email": st.session_state.user_details.get("email", ""),
+            "rating": ratings.index(rating_label) + 1,
+            "comments": comments.strip(),
+            "next_quiz": next_quiz.strip(),
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+        })
+        if saved:
+            st.session_state["feedback_submitted"] = True
+            st.rerun()
+        else:
+            st.error("Your feedback could not be saved. Please try again.")
+
 
 def render_user_history() -> None:
-    """Show all quiz attempts for the current Clerk-authenticated user."""
     auth_user = _get_auth_user()
     if not auth_user:
         navigate("landing")
         st.rerun()
 
-    render_user_top_actions(show_history=False)
-    st.title("My Quiz History")
-    st.caption(f"Signed in as {auth_user['email']}")
-
-    all_attempts = load_attempts()
+    page_header("History", f"All quiz attempts for {auth_user['email']}.")
     my_attempts = [
-        a for a in all_attempts
+        a for a in load_attempts()
         if a.get("email", "").lower() == auth_user["email"].lower()
     ]
-
     if not my_attempts:
-        st.info("You haven't completed any quizzes yet. Attempt a published quiz to see your history here.")
-    else:
-        total_quizzes = len(my_attempts)
-        avg_acc = sum(a.get("accuracy", 0) for a in my_attempts) / total_quizzes
-        best_acc = max(a.get("accuracy", 0) for a in my_attempts)
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Quizzes taken", total_quizzes)
-        m2.metric("Average accuracy", f"{avg_acc:.1f}%")
-        m3.metric("Best accuracy", f"{best_acc:.1f}%")
-        st.divider()
+        st.markdown(
+            '<div class="empty-state"><h3>No attempts yet</h3>'
+            "<p>Completed quizzes will appear here with a full answer review.</p></div>",
+            unsafe_allow_html=True,
+        )
+        if st.button("Browse quizzes", type="primary"):
+            navigate("public_dashboard")
+            st.rerun()
+        return
 
-        quiz_titles = {q["id"]: q["title"] for q in st.session_state.quizzes}
-        for att in sorted(my_attempts, key=lambda x: x.get("completed_at", ""), reverse=True):
-            title = att.get("quiz_title") or quiz_titles.get(att.get("quiz_id", ""), "Quiz")
-            label = f"{title}  —  {att.get('completed_at', '')[:10]}  |  {att.get('score', 0)}/{att.get('max_score', 0)} pts  |  {att.get('accuracy', 0)}%"
-            with st.expander(label):
-                c1, c2, c3 = st.columns(3)
-                c1.metric("Score", f"{att.get('score', 0)}/{att.get('max_score', 0)}")
-                c2.metric("Accuracy", f"{att.get('accuracy', 0)}%")
-                c3.metric("Correct", f"{att.get('correct', 0)}/{att.get('total', 0)}")
-                render_attempt_review(att, include_all=False)
-                if st.checkbox("Show complete answer review", key=f"full-review-{att.get('id', att.get('completed_at', title))}"):
-                    render_attempt_review(att, include_all=True)
+    total_quizzes = len(my_attempts)
+    avg_acc = sum(a.get("accuracy", 0) for a in my_attempts) / total_quizzes
+    best_acc = max(a.get("accuracy", 0) for a in my_attempts)
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Quizzes taken", total_quizzes)
+    m2.metric("Average accuracy", f"{avg_acc:.1f}%")
+    m3.metric("Best accuracy", f"{best_acc:.1f}%")
 
-    if st.button("Back to Quiz Portal", use_container_width=True):
-        navigate("public_dashboard")
-        st.rerun()
+    st.markdown('<h2 class="section-title">Attempts</h2>', unsafe_allow_html=True)
+    quiz_titles = {q["id"]: q["title"] for q in st.session_state.quizzes}
+    for att in sorted(my_attempts, key=lambda x: x.get("completed_at", ""), reverse=True):
+        title = att.get("quiz_title") or quiz_titles.get(att.get("quiz_id", ""), "Quiz")
+        label = f"{title}  ·  {format_timestamp(att.get('completed_at', ''))}  ·  {att.get('accuracy', 0)}%"
+        with st.expander(label):
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Score", f"{att.get('score', 0)} / {att.get('max_score', 0)}")
+            c2.metric("Accuracy", f"{att.get('accuracy', 0)}%")
+            c3.metric("Correct", f"{att.get('correct', 0)} / {att.get('total', 0)}")
+            render_attempt_review(att)
 
 
 def main() -> None:
-    st.set_page_config(page_title=APP_TITLE, page_icon="NP", layout="wide")
+    st.set_page_config(page_title=APP_TITLE, page_icon=":material/quiz:", layout="wide")
     inject_css()
     initialize_state()
     _sync_auth_cookie()
-    render_sidebar()
+    render_boot_screen()
+    render_top_nav()
 
     # State machine routing: landing -> dashboard/login -> registration -> quiz -> results.
     routes = {
