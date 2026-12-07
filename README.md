@@ -1,11 +1,11 @@
 <div align="center">
 
-# 🎯 QuizRepo
+# QuizRepo
 
 **A modern, any-subject quiz platform built with Streamlit.**
 Build quizzes from JSON, manual entry or PDFs. Take them one question at a time. Review every attempt.
 
-[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-quizrepo.onrender.com-E50914?style=for-the-badge)](https://quizrepo-05dh.onrender.com)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-quizrepo.onrender.com-E50914?style=for-the-badge)](https://quizrepo-05dh.onrender.com)
 
 ![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Streamlit](https://img.shields.io/badge/Streamlit-FF4B4B?style=flat-square&logo=streamlit&logoColor=white)
@@ -13,34 +13,34 @@ Build quizzes from JSON, manual entry or PDFs. Take them one question at a time.
 ![Clerk](https://img.shields.io/badge/Auth-Clerk-6C47FF?style=flat-square&logo=clerk&logoColor=white)
 ![Render](https://img.shields.io/badge/Deploy-Render-46E3B7?style=flat-square&logo=render&logoColor=black)
 
-[Features](#-features) · [Quick start](#-quick-start) · [Configuration](#%EF%B8%8F-configuration) · [Database](#%EF%B8%8F-database) · [Deploy](#%EF%B8%8F-deploy-to-streamlit-cloud)
+[Features](#features) · [Quick start](#quick-start) · [Configuration](#configuration) · [Database](#database) · [Deploy](#deploy-to-streamlit-cloud)
 
 </div>
 
 ---
 
-## ✨ Features
+## Features
 
 | | |
 |---|---|
-| 📚 **Quiz library** | Searchable catalogue with subject filters, question counts, estimated time and marking scheme |
-| 📊 **Results & review** | Accuracy, score, per-subject and per-difficulty breakdown, answer review with explanations |
-| 🌍 **Any subject** | 25 built-in subjects, or type your own |
-| 🧮 **Marking schemes** | Per quiz: Classic `+1 / 0` · Exam `+4 / −1` · Competitive `+3 / −1` · High stakes `+2 / −2` (legacy quizzes keep `+4 / −1`) |
-| 🧩 **Flexible questions** | 2–6 options (true/false works), explanations, memory tips, key points, code and image attachments |
-| 🛠️ **Admin workflow** | Build, save as draft or published, share public links, review attempts and feedback |
-| 🔐 **Auth** | Clerk OAuth/OIDC sign-in with signed session cookies |
-| 📱 **Responsive** | Navigation and quiz grid adapt to mobile widths |
+| **Quiz library** | Searchable catalogue with subject filters, question counts, estimated time and marking scheme |
+| **Results & review** | Accuracy, score, per-subject and per-difficulty breakdown, answer review with explanations |
+| **Any subject** | 25 built-in subjects, or type your own |
+| **Marking schemes** | Per quiz: Classic `+1 / 0` · Exam `+4 / −1` · Competitive `+3 / −1` · High stakes `+2 / −2` (legacy quizzes keep `+4 / −1`) |
+| **Flexible questions** | 2–6 options (true/false works), explanations, memory tips, key points, code and image attachments |
+| **Admin workflow** | Build, save as draft or published, share public links, review attempts and feedback |
+| **Auth** | Clerk OAuth/OIDC sign-in with signed session cookies |
+| **Responsive** | Navigation and quiz grid adapt to mobile widths |
 
-### 🎨 Design & motion
+### Design & motion
 
 - Red/black theme with the Inter typeface (`.streamlit/config.toml`), consistent on every page.
 - Branded loading screen and a full-screen, single-viewport landing: parallax starfield, orbiting red satellite, shooting stars and a glowing planet horizon. **Pure CSS, no extra JavaScript or assets.**
 - Subtle entrance and hover transitions elsewhere, all disabled under `prefers-reduced-motion`.
 
-> 💡 **Try it fast:** open **Admin → Build → Load sample quiz into draft** for the 16-question mixed-subject starter pack (`sample_quiz.json`).
+> **Try it fast:** open **Admin → Build → Load sample quiz into draft** for the 16-question mixed-subject starter pack (`sample_quiz.json`).
 
-## 🚀 Quick start
+## Quick start
 
 ```bash
 python -m venv .venv
@@ -54,7 +54,7 @@ streamlit run app.py
 | `/?view=public` | Public quiz portal |
 | `/?view=admin` | Admin login |
 
-## ⚙️ Configuration
+## Configuration
 
 Credentials come from Streamlit secrets or environment variables. For local development, create `.streamlit/secrets.toml`:
 
@@ -86,7 +86,7 @@ export CLERK_REDIRECT_URI="http://localhost:8501"
 export CLERK_FAPI_URL="https://your-clerk-frontend-api.clerk.accounts.dev"
 ```
 
-## 🗄️ Database
+## Database
 
 Set `DATABASE_URL` to a PostgreSQL connection string to store player attempts/progress and post-quiz feedback in a database. If `DATABASE_URL` is not configured, the app falls back to local JSON files for development.
 
@@ -111,13 +111,13 @@ quiz_attempts
 quiz_feedback
 ```
 
-## 🔑 Admin Password
+## Admin Password
 
 Set `ADMIN_PASSWORD` in `.streamlit/secrets.toml` for local development. For Streamlit Cloud, set the same key in **App settings → Secrets** and redeploy/reboot the app.
 
 Do not commit real passwords or Clerk secrets. Keep `.streamlit/secrets.toml` and `.env` local only.
 
-## ☁️ Deploy To Streamlit Cloud
+## Deploy To Streamlit Cloud
 
 1. Push this repository to GitHub.
 2. In Streamlit Cloud, click **New app** and choose the repository, branch, and `app.py` as the main file.
