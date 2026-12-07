@@ -1,8 +1,6 @@
-<<<<<<< HEAD
-# Quiz Repo for NEET PG, live - https://quizrepo-05dh.onrender.com
-=======
 # QuizRepo
->>>>>>> 96f4776 (Update to all type of exams and Readme)
+
+Live: https://quizrepo-05dh.onrender.com
 
 A quiz platform for any subject, built with Streamlit. Admins build quizzes (General Knowledge, Science, Programming, Languages, exam prep or custom subjects) from JSON, manual entry or PDF question papers. Participants take quizzes one question at a time, get a scored breakdown by subject and difficulty, and can review every attempt afterwards.
 
